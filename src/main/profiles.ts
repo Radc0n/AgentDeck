@@ -92,6 +92,9 @@ export function resolveProfile(
       // --dangerously-skip-permissions: always approve tool requests
       return runThroughShell(platform, cwd, 'agy --dangerously-skip-permissions')
 
+    case 'opencode':
+      return runThroughShell(platform, cwd, 'opencode')
+
     case 'custom': {
       // Kayıtlı komut çubuğu; menüde listelenmez.
       const command = opts.command?.trim()
