@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, net, protocol, session } from 'electron'
+import { app, BrowserWindow, Menu, net, protocol, screen, session } from 'electron'
 import { existsSync } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { pathToFileURL } from 'url'
@@ -30,11 +30,16 @@ function configureApplicationMenu(): void {
   }
 }
 
-/** Dev: build/icon.ico. Packaged Windows uses the .exe icon automatically. */
+/** Dev: PNG on macOS, ICO on Windows. Packaged apps use the bundle/.exe icon. */
 function resolveWindowIcon(): string | undefined {
   if (app.isPackaged) return undefined
-  const iconPath = join(__dirname, '../../build/icon.ico')
-  return existsSync(iconPath) ? iconPath : undefined
+  const pngPath = join(__dirname, '../../build/icon.png')
+  const icoPath = join(__dirname, '../../build/icon.ico')
+  if (process.platform === 'darwin') {
+    if (existsSync(pngPath)) return pngPath
+    return existsSync(icoPath) ? icoPath : undefined
+  }
+  return existsSync(icoPath) ? icoPath : undefined
 }
 
 function registerApplicationProtocol(): void {
@@ -98,9 +103,11 @@ function secureWindowNavigation(mainWindow: BrowserWindow): void {
 }
 
 function createWindow(): void {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize
+
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width,
+    height,
     show: false,
     title: 'AgentDeck',
     icon: resolveWindowIcon(),
@@ -120,6 +127,7 @@ function createWindow(): void {
   secureWindowNavigation(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
+    mainWindow.maximize()
     mainWindow.show()
   })
 

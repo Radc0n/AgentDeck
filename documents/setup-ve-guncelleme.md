@@ -217,3 +217,26 @@ npm run dist
 ```
 
 Sonra ya `dist\AgentDeck-Setup-0.1.0.exe` installer'ini calistir, ya da `dist\win-unpacked\AgentDeck.exe` ile dogrudan ac.
+
+## macOS (Apple Silicon)
+
+Ayni kaynak agaci Windows ile paylasilir. Mac'te installer yerine `dir` hedefi
+ve ad-hoc imza kullanilir.
+
+```bash
+npm install
+npm run typecheck
+npm test
+npm run dist:mac
+open dist/mac-arm64/AgentDeck.app
+```
+
+`dist:mac` electron-builder fuse'larini uyguladiktan sonra
+`scripts/codesign-mac-adhoc.sh` ile ad-hoc imzalar. Imza yoksa macOS uygulamayi
+`SIGKILL (Code Signature Invalid)` ile oldurur.
+
+Fuse dogrulama:
+
+```bash
+npm run verify:fuses:mac
+```

@@ -13,7 +13,9 @@ function extraPathDirs(): string[] {
     localAppData ? join(localAppData, 'agy', 'bin') : '',
     localAppData ? join(localAppData, 'Programs', 'Antigravity', 'bin') : '',
     home ? join(home, '.local', 'bin') : '',
-    home ? join(home, 'AppData', 'Roaming', 'npm') : ''
+    home ? join(home, 'AppData', 'Roaming', 'npm') : '',
+    '/opt/homebrew/bin',
+    '/usr/local/bin'
   ]
   return candidates.filter((dir) => dir !== '' && existsSync(dir))
 }

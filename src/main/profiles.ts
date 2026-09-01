@@ -84,11 +84,13 @@ export function resolveProfile(
       return runThroughShell(platform, cwd, 'cursor-agent')
 
     case 'codex':
-      return runThroughShell(platform, cwd, 'codex')
+      // --yolo: alias of --dangerously-bypass-approvals-and-sandbox
+      return runThroughShell(platform, cwd, 'codex --yolo')
 
     case 'antigravity':
       // Antigravity agent CLI — `agy` (IDE launcher `antigravity` değil)
-      return runThroughShell(platform, cwd, 'agy')
+      // --dangerously-skip-permissions: always approve tool requests
+      return runThroughShell(platform, cwd, 'agy --dangerously-skip-permissions')
 
     case 'custom': {
       // Kayıtlı komut çubuğu; menüde listelenmez.

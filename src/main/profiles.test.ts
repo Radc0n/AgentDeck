@@ -73,37 +73,37 @@ describe('resolveProfile', () => {
     expect(spec.cwd).toBe(cwd)
   })
 
-  it('Windows codex profilini powershell üzerinden codex çalıştırır', () => {
+  it('Windows codex profilini powershell üzerinden yolo modunda çalıştırır', () => {
     const spec = resolveProfile('codex', { cwd, platform: 'win32' })
 
     expect(spec).toEqual({
       file: 'powershell.exe',
-      args: ['-NoLogo', '-Command', 'codex'],
+      args: ['-NoLogo', '-Command', 'codex --yolo'],
       cwd
     })
   })
 
-  it('Unix codex profilini kabuk üzerinden çalıştırır', () => {
+  it('Unix codex profilini kabuk üzerinden yolo modunda çalıştırır', () => {
     const spec = resolveProfile('codex', { cwd, platform: 'darwin' })
 
-    expect(spec.args).toEqual(['-lc', 'codex'])
+    expect(spec.args).toEqual(['-lc', 'codex --yolo'])
     expect(spec.cwd).toBe(cwd)
   })
 
-  it('Windows antigravity profilini powershell üzerinden agy çalıştırır', () => {
+  it('Windows antigravity profilini powershell üzerinden always-approve çalıştırır', () => {
     const spec = resolveProfile('antigravity', { cwd, platform: 'win32' })
 
     expect(spec).toEqual({
       file: 'powershell.exe',
-      args: ['-NoLogo', '-Command', 'agy'],
+      args: ['-NoLogo', '-Command', 'agy --dangerously-skip-permissions'],
       cwd
     })
   })
 
-  it('Unix antigravity profilini kabuk üzerinden agy çalıştırır', () => {
+  it('Unix antigravity profilini kabuk üzerinden always-approve çalıştırır', () => {
     const spec = resolveProfile('antigravity', { cwd, platform: 'darwin' })
 
-    expect(spec.args).toEqual(['-lc', 'agy'])
+    expect(spec.args).toEqual(['-lc', 'agy --dangerously-skip-permissions'])
     expect(spec.cwd).toBe(cwd)
   })
 

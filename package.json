@@ -9,8 +9,11 @@
     "dist": "npm run build && electron-builder --win nsis",
     "dist:unsigned": "npm run build && electron-builder --win nsis --config.forceCodeSigning=false",
     "dist:dir": "npm run build && electron-builder --win dir --config.forceCodeSigning=false",
+    "dist:mac": "npm run build && electron-builder --mac dir --config.forceCodeSigning=false && npm run codesign:mac",
+    "codesign:mac": "bash scripts/codesign-mac-adhoc.sh",
     "verify:signature": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1",
     "verify:fuses": "npx electron-fuses read --app dist/win-unpacked/AgentDeck.exe",
+    "verify:fuses:mac": "npx electron-fuses read --app dist/mac-arm64/AgentDeck.app",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run"
   },
@@ -57,6 +60,21 @@
         }
       ],
       "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "nsis": {
       "oneClick": false,

@@ -1,7 +1,7 @@
 # AgentDeck bildirim sistemi
 
-**Tarih:** 2026-08-17
-**Durum:** Çalışır · Windows sesi main process’ten · Grok kancası AgentDeck içinde no-op
+**Tarih:** 2026-08-21
+**Durum:** Çalışır · Windows ve macOS sesi main process’ten · Grok kancası AgentDeck içinde no-op
 **Önem:** Kullanıcı ajan turu bitince ding duymak istiyor; oturum açılışında sessiz kalınacak.
 
 Bu belge bilinçli tasarımı, dosya haritasını ve “tekrarlama / kendi kendine bozulma”
@@ -13,7 +13,7 @@ tuzaklarını kaydeder. Bildirim yolunu değiştirmeden önce burayı oku.
 |---|---|---|
 | Grok (veya diğer ajan) oturumu yeni açıldı | Yok | Yok |
 | Kullanıcı sordu, tur bitti, pencere/sekme odakta | Rozet yok | Ding |
-| Kullanıcı sordu, tur bitti, başka yere bakıyor | `needsAttention` + (pencere odakta değilse) Windows toast | Ding |
+| Kullanıcı sordu, tur bitti, başka yere bakıyor | `needsAttention` + (pencere odakta değilse) sessiz toast | Ding |
 | Grok seçmeli soru kartı (`ask_user_question`) veya onay bekliyor | Odaktaysa rozet yok | Ding |
 | Aynı tur için ikinci BEL / ikinci sessizlik | Yok | Yok |
 | Düz `shell` terminali BEL gönderdi | Yok | Yok |
@@ -25,13 +25,14 @@ olmayan `win-unpacked` toast’ı sessiz veya yok.
 ## Neden üç katman var
 
 1. **Grok CLI kancası** (`~/.grok/config.toml`)
-   Dışarıdaki Windows Terminal / harici Grok için. ConPTY içinden
-   `System.Media.SoundPlayer` ses çıkarmaz; AgentDeck PTY’de kanca no-op.
+   Dışarıdaki Terminal / harici Grok için. AgentDeck PTY’de kanca no-op
+   (`AGENTDECK=1`). Windows kancası PowerShell SoundPlayer, macOS kancası `afplay`.
 2. **AgentDeck dikkat makinesi** (`attentionMonitor.ts`)
    BEL / OSC notify ve “3 sn sessizlik” yedeği. Rozet + “bu tur çalındı” kilidi.
-3. **Windows main-process sesi** (`attentionSound.ts` → PowerShell)
+3. **Main-process sesi** (`attentionSound.ts`)
    Electron renderer `AudioContext` / HTMLAudio paketli uygulamada ve odak
-   dışındayken güvenilir değil. Tamamlanma ding’i Windows’ta her zaman buradan.
+   dışındayken güvenilir değil. Tamamlanma ding’i Windows’ta PowerShell,
+   macOS’ta `afplay` ile her zaman buradan.
 
 Çift ötmemek için: PTY ortamında `AGENTDECK=1`. Grok kancası bunu görünce
 `exit 0`. Sesi yalnızca madde 3 çalar.
@@ -48,6 +49,7 @@ PTY çıktısı
   → 400 ms poll                evaluateAttentionTimeout (3 sn sessizlik yedeği)
   → ring?                      playCompletionSound
        win32  → playAttentionSound()   (PowerShell SoundPlayer)
+       darwin → playAttentionSound()   (afplay sistem sesi)
        diğer  → ringTerminal()         (renderer WAV)
   → needsAttention + pencere odakta değil
                                Electron Notification (sessiz toast)
@@ -151,10 +153,30 @@ WAV adayları sırayla:
 Hiçbiri yoksa `[System.Media.SystemSounds]::Asterisk`. Spawn hatası yutulur;
 uygulama düşmez. `PlaySync` çocuk süreçte; Electron’u bloklamaz.
 
-`playCompletionSound` Windows’ta `ringTerminal` çağırmaz. Renderer WAV
-Windows tamamlanma yolunda kullanılmaz.
+`playCompletionSound` Windows ve macOS’ta `ringTerminal` çağırmaz. Renderer WAV
+bu platformlarda tamamlanma yolunda kullanılmaz.
 
-### Renderer WAV (macOS/Linux veya `TERMINAL_BELL`)
+### macOS (asıl yol)
+
+`src/main/attentionSound.ts` → `/usr/bin/afplay` → sistem sesi.
+
+AIFF adayları sırayla:
+
+1. `/System/Library/Sounds/Glass.aiff`
+2. `/System/Library/Sounds/Ping.aiff`
+3. `/System/Library/Sounds/Tink.aiff`
+
+Hiçbiri yoksa `osascript -e beep`. Spawn hatası yutulur; uygulama düşmez.
+
+Grok kancası (AgentDeck dışı):
+
+```bash
+/bin/bash -c 'if [ "$AGENTDECK" = "1" ]; then exit 0; fi; /usr/bin/afplay /System/Library/Sounds/Glass.aiff'
+```
+
+Windows kancası (`$env:AGENTDECK`) macOS’ta yeniden yazılır; tersi de geçerli.
+
+### Renderer WAV (Linux veya `TERMINAL_BELL`)
 
 `src/renderer/src/attentionSound.ts` + `assets/attention.wav`.
 İlk tık/tuş `unlockAttentionSound` (autoplay kilidi).
@@ -182,7 +204,7 @@ Kanca `AGENTDECK` ile no-op olur. Bu değişken kalkarsa dış kanca da çalar �
 | `src/main/attentionMonitor.test.ts` | FSM sözleşmesi |
 | `src/main/ptyOutput.ts` | BEL / OSC 9 / 99 / 777; başlık-progress activity |
 | `src/main/bellDetect.ts` | `stripRealBell` — gerçek BEL xterm’e gitmez |
-| `src/main/attentionSound.ts` | Windows PowerShell ding |
+| `src/main/attentionSound.ts` | Windows PowerShell / macOS afplay ding |
 | `src/main/grokNotifications.ts` | `config.toml` birleştirme |
 | `src/main/ipc.ts` | poll, toast, `playCompletionSound`, grok spawn hook |
 | `src/main/terminalEnv.ts` | `AGENTDECK=1` |
@@ -198,8 +220,8 @@ paketleri yeşil kalmalı.
 
 ## Bilinçli tuzaklar (tekrarlama)
 
-1. **Grok kancasının AgentDeck içinde çalacağını varsayma.** ConPTY’de
-   SoundPlayer sessiz. Ses main process’te.
+1. **Grok kancasının AgentDeck içinde çalacağını varsayma.** ConPTY / PTY’de
+   dış kanca sessiz (`AGENTDECK=1`). Ses main process’te.
 2. **`condition = unfocused` geri koyma.** AgentDeck bilinmeyen terminal;
    turn_complete hiç gelmez.
 3. **`session_ready` ekleme.** Açılır açılmaz gereksiz ding.
@@ -225,7 +247,7 @@ paketleri yeşil kalmalı.
 | Açılır açılmaz ding | `session_ready` config’e mi girdi? `hasUserEngaged` atlandı mı? |
 | Tur ortasında erken ding | 3 sn sessizlik; ajan düşünürken token yok |
 | Config bozuldu | `~/.grok/config.toml` işaret / çift tablo / kuyruk silindi |
-| Rozet yanıyor ses yok | Windows PowerShell yolu / WAV yok; spawn error yutuluyor |
+| Rozet yanıyor ses yok | Windows PowerShell / macOS afplay yolu yok; spawn error yutuluyor |
 | Ses var rozet yok, bakıyorsun | Beklenen (`suppressNotify`) |
 
 ## Kasıtlı olarak yapılmayanlar

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   resolveWindowsNotifyWav,
   resolveWindowsPowerShell,
+  unixAttentionSoundHookCommand,
   windowsAttentionSoundCommand
 } from './attentionSound'
 
@@ -17,13 +18,29 @@ export function grokConfigPath(
 
 export function grokNotificationHookCommand(
   windir: string = process.env.WINDIR ?? 'C:\\Windows',
-  exists: (path: string) => boolean = existsSync
+  exists: (path: string) => boolean = existsSync,
+  platform: NodeJS.Platform = process.platform
 ): string {
+  if (platform !== 'win32') {
+    const inner = unixAttentionSoundHookCommand(exists)
+    return `/bin/bash -c '${inner}'`
+  }
+
   const powershell = resolveWindowsPowerShell(windir)
   const wav = resolveWindowsNotifyWav(windir, exists)
   const inner = windowsAttentionSoundCommand(wav)
   // AgentDeck PTY'de hook sessiz; sesi main process çalar. Çift ötmesin.
   return `${powershell} -NoProfile -NonInteractive -WindowStyle Hidden -Command "if ($env:AGENTDECK -eq '1') { exit 0 }; ${inner}"`
+}
+
+export function hasCompatibleAgentDeckGuard(
+  existing: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (platform === 'win32') {
+    return existing.includes('$env:AGENTDECK')
+  }
+  return existing.includes('$AGENTDECK') && !existing.includes('$env:AGENTDECK')
 }
 
 function escapeTomlString(value: string): string {
@@ -51,16 +68,17 @@ export function grokNotificationConfigBlock(hookCommand: string): string {
 /**
  * AgentDeck bilinmeyen terminal: Grok odak takibi yapamaz, varsayılan
  * condition=unfocused yüzünden turn_complete BEL/ses hiç gönderilmez.
- * condition=always + Windows ses kancası CLI'nın kendi bildirimidir.
+ * condition=always + platform ses kancası CLI'nın kendi bildirimidir.
  */
 export function mergeGrokNotificationConfig(
   existing: string,
-  hookCommand: string
+  hookCommand: string,
+  platform: NodeJS.Platform = process.platform
 ): { next: string; changed: boolean } {
   const block = grokNotificationConfigBlock(hookCommand)
   const markerAt = existing.indexOf(GROK_NOTIFY_MARKER)
   if (markerAt !== -1) {
-    if (existing.includes('$env:AGENTDECK')) {
+    if (hasCompatibleAgentDeckGuard(existing, platform)) {
       return { next: existing, changed: false }
     }
     const next = `${existing.slice(0, markerAt).replace(/\s+$/u, '')}\n\n${block}`
@@ -82,7 +100,11 @@ export function ensureGrokNotificationConfig(
   }
 
   const existing = readFileSync(path, 'utf8')
-  const { next, changed } = mergeGrokNotificationConfig(existing, hookCommand)
+  const { next, changed } = mergeGrokNotificationConfig(
+    existing,
+    hookCommand,
+    process.platform
+  )
   if (!changed) {
     return false
   }

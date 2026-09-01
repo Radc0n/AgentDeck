@@ -55,25 +55,72 @@ export function windowsAttentionSoundSpawn(
   }
 }
 
+const MAC_NOTIFY_SOUNDS = [
+  '/System/Library/Sounds/Glass.aiff',
+  '/System/Library/Sounds/Ping.aiff',
+  '/System/Library/Sounds/Tink.aiff'
+] as const
+
+export function resolveMacNotifySound(
+  exists: (path: string) => boolean = existsSync
+): string | null {
+  for (const candidate of MAC_NOTIFY_SOUNDS) {
+    if (exists(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+export function macAttentionSoundSpawn(
+  exists: (path: string) => boolean = existsSync
+): { file: string; args: string[] } {
+  const sound = resolveMacNotifySound(exists)
+  if (sound) {
+    return { file: '/usr/bin/afplay', args: [sound] }
+  }
+  return { file: '/usr/bin/osascript', args: ['-e', 'beep'] }
+}
+
+export function unixAttentionSoundHookCommand(
+  exists: (path: string) => boolean = existsSync
+): string {
+  const sound = resolveMacNotifySound(exists) ?? '/System/Library/Sounds/Glass.aiff'
+  return `if [ "$AGENTDECK" = "1" ]; then exit 0; fi; /usr/bin/afplay ${sound}`
+}
+
+function attentionSoundSpawn(
+  platform: NodeJS.Platform = process.platform
+): { file: string; args: string[] } | null {
+  if (platform === 'win32') {
+    return windowsAttentionSoundSpawn()
+  }
+  if (platform === 'darwin') {
+    return macAttentionSoundSpawn()
+  }
+  return null
+}
+
 /**
- * Ajan needsAttention olunca Windows sistem sesini main process'ten çalar.
+ * Ajan needsAttention olunca sistem sesini main process'ten çalar.
  *
  * Renderer Web Audio (AudioContext) paketli Electron'da askıda kalabiliyor;
- * odak dışındayken de ses Windows toast'ına bırakılıyordu — Start Menu
- * kısayolu olmayan win-unpacked'te toast sessiz/yok.
+ * odak dışındayken de ses toast'a bırakılıyordu — Windows'ta Start Menu
+ * kısayolu olmayan win-unpacked toast'ı sessiz/yok, macOS'ta da
+ * paketli uygulamada autoplay güvenilir değil.
  */
 export function playAttentionSound(): void {
-  if (process.platform !== 'win32') {
+  const spec = attentionSoundSpawn()
+  if (!spec) {
     return
   }
 
-  const { file, args } = windowsAttentionSoundSpawn()
-  const child = spawn(file, args, {
+  const child = spawn(spec.file, spec.args, {
     windowsHide: true,
     stdio: 'ignore'
   })
   child.on('error', () => {
-    // powershell yoksa veya spawn başarısızsa uygulamayı düşürme.
+    // powershell/afplay yoksa veya spawn başarısızsa uygulamayı düşürme.
   })
   child.unref()
 }

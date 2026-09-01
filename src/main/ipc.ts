@@ -213,7 +213,7 @@ function ringTerminal(terminalId: string): void {
 
 /**
  * Tamamlanma sesi. Grok kancası AgentDeck PTY içinde sessiz kalıyor;
- * Windows'ta main process çalar (aynı sistem sesi).
+ * Windows ve macOS'ta main process çalar (sistem sesi).
  */
 function playCompletionSound(terminalId: string): void {
   const now = Date.now()
@@ -223,7 +223,7 @@ function playCompletionSound(terminalId: string): void {
   }
   lastCompletionSoundAt.set(terminalId, now)
 
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'darwin') {
     playAttentionSound()
     return
   }
