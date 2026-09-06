@@ -84,9 +84,11 @@ function registerApplicationProtocol(): void {
 }
 
 function configureSessionSecurity(): void {
-  session.defaultSession.setPermissionCheckHandler(() => false)
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false)
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === 'notifications'
+  })
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'notifications')
   })
   session.defaultSession.on('will-download', (event) => {
     event.preventDefault()

@@ -62,6 +62,19 @@ function agentRespondedAfterUserInput(ctx: AttentionContext): boolean {
   )
 }
 
+/**
+ * Antigravity gibi sürekli çizilen TUI'lerde idle footer, ajan yanıtladıktan
+ * sonra tur bitişidir. Kullanıcı henüz yazıyorken veya ajan suskunken ding yok.
+ */
+export function shouldNotifyIdleChrome(ctx: AttentionContext): boolean {
+  return (
+    ctx.state === 'busy' &&
+    !ctx.responseNotified &&
+    ctx.hasUserEngaged &&
+    agentRespondedAfterUserInput(ctx)
+  )
+}
+
 function inFocusCooldown(
   ctx: AttentionContext,
   now: number,

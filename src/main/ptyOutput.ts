@@ -61,12 +61,24 @@ function consumeCsi(data: string, start: number): number {
 /**
  * Grok seçmeli soru / onay kartı turu bitirmez, BEL de göndermez.
  * Kart chrome'u görünür metin — 3 sn sessizlik yedeği TUI çiziminden asla dolmaz.
+ *
+ * Antigravity onay / picker TUI'si de BEL göndermez; Windows'ta native toast
+ * bazen çalışır, macOS'ta PTY içinden neredeyse hiç gelmez.
  */
 export function looksLikeBlockingPrompt(data: string): boolean {
   if (data.includes('Type your answer here')) {
     return true
   }
   if (data.includes('Always allow on all sessions')) {
+    return true
+  }
+  if (data.includes('No, deny access') || data.includes('Yes, allow access')) {
+    return true
+  }
+  if (data.includes('Yes, and always allow')) {
+    return true
+  }
+  if (data.includes('↑/↓ navigate')) {
     return true
   }
 
@@ -83,12 +95,31 @@ export function looksLikeBlockingPrompt(data: string): boolean {
 }
 
 /**
+ * Antigravity (agy) tur bitince footer `? for shortcuts` olur.
+ * Alt-screen her karede sohbet + saat çizer; bunu content saymak 3 sn
+ * sessizlik yedeğini sonsuza kadar erteler. İşleyen tur `esc to cancel`
+ * taşır — ikisi birden varsa hâlâ çalışıyor demektir.
+ */
+export function looksLikeAgentIdle(data: string): boolean {
+  if (!data.includes('? for shortcuts')) {
+    return false
+  }
+  if (data.includes('esc to cancel') || data.includes('Esc to cancel')) {
+    return false
+  }
+  return true
+}
+
+/**
  * PTY parçasını dikkat makinesi için sınıflandırır.
  * BEL / OSC 9-99-777 / seçmeli kart → notify; metin → content; başlık/progress → activity; CSI/renk → noise.
  */
 export function classifyPtyOutput(data: string): PtyOutputKind {
   if (looksLikeBlockingPrompt(data)) {
     return 'notify'
+  }
+  if (looksLikeAgentIdle(data)) {
+    return 'activity'
   }
 
   let hasNotify = false

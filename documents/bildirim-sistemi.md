@@ -59,6 +59,16 @@ PTY çıktısı
 CLI notify gelmezse (Grok odak bilmez, `unfocused` varsayılanı, TERM_PROGRAM
 bilinmiyor) 3 sn sessizlik yedeği yine ding üretir.
 
+Antigravity (agy) alt-screen TUI her karede sohbet + saat çizer. Bunu `content`
+saymak 3 sn yedeği hiç doldurmaz; BEL de Windows native toast kadar gelmez.
+Footer `? for shortcuts` (ve `esc to cancel` yoksa) ajan yanıtladıktan sonra
+tur bitişi sayılır. Onay/picker chrome (`No, deny access`, `↑/↓ navigate`)
+Grok kartı gibi hemen notify.
+
+macOS Electron 42+ toast `UNNotification` ister: nesne GC edilirse veya imza
+yoksa `failed` sessiz kalır. Toast nesnesi Set’te tutulur, `id` tekildir,
+pencere arkadayken Dock bir kez zıplar.
+
 Seçmeli soru kartı turu **bitirmez** (`turn_complete` yok) ve resmi olay
 listesinde de yok. Kart TUI’si sürekli çizildiği için 3 sn yedek de dolmaz.
 `classifyPtyOutput` kart chrome’unu (`Type your answer here`, `navigate`+`copy`,
@@ -254,6 +264,8 @@ paketleri yeşil kalmalı.
 | Config bozuldu | `~/.grok/config.toml` işaret / çift tablo / kuyruk silindi |
 | Rozet yanıyor ses yok | Windows PowerShell / macOS afplay yolu yok; spawn error yutuluyor |
 | Ses var rozet yok, bakıyorsun | Beklenen (`suppressNotify`) |
+| macOS toast yok, ding var | İmza / UNNotification `failed`; Dock zıplaması yedek. Sistem Ayarları > Bildirimler > AgentDeck |
+| Antigravity tur bitince sessiz | Idle footer (`? for shortcuts`) classify edilmiyor; alt-screen saat 3 sn yedeği öldürüyor |
 
 ## Kasıtlı olarak yapılmayanlar
 

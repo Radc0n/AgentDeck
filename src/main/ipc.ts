@@ -1,4 +1,5 @@
 import {
+  app,
   BrowserWindow,
   Notification,
   clipboard,
@@ -30,11 +31,12 @@ import {
   dismissAttention,
   evaluateAttentionTimeout,
   isFocusedCompletion,
+  shouldNotifyIdleChrome,
   type AttentionContext,
   type AttentionEvent
 } from './attentionMonitor'
 import { stripRealBell } from './bellDetect'
-import { classifyPtyOutput } from './ptyOutput'
+import { classifyPtyOutput, looksLikeAgentIdle } from './ptyOutput'
 import {
   MAX_CLIPBOARD_TEXT_LENGTH,
   validateAttentionDismissRequest,
@@ -62,6 +64,9 @@ const terminalProfiles = new Map<string, TerminalProfile>()
 // kadar aynı terminal için tekrar bildirim göstermeyiz — bell akışı (\x07) sık geldiğinde
 // oluşan spam'i önler.
 const notifiedTerminals = new Set<string>()
+/** macOS UNNotification nesnesi GC olursa toast sessizce düşer; referansı tut. */
+const liveNotifications = new Set<Notification>()
+let notificationSeq = 0
 const lastCompletionSoundAt = new Map<string, number>()
 const COMPLETION_SOUND_GAP_MS = 1_500
 const attachedTerminals = new Set<string>()
@@ -142,11 +147,14 @@ function isWindowFocused(): boolean {
   return !!window && !window.isDestroyed() && window.isFocused()
 }
 
-function maybeNotifyAttention(terminalId: string): void {
-  if (!Notification.isSupported()) {
+function bounceDockIfBackground(): void {
+  if (process.platform !== 'darwin' || isWindowFocused()) {
     return
   }
+  app.dock?.bounce('informational')
+}
 
+function maybeNotifyAttention(terminalId: string): void {
   // Pencere odaktaysa kullanıcı zaten uygulamaya bakıyor; in-app glow yeterli.
   if (isWindowFocused()) {
     return
@@ -159,12 +167,50 @@ function maybeNotifyAttention(terminalId: string): void {
   }
   notifiedTerminals.add(terminalId)
 
+  // Electron 42+ macOS toast imza ister ve failed olayı yutulursa ding dışında
+  // hiçbir şey görünmez. Dock zıplaması imzasız/ad-hoc build'de yedek.
+  bounceDockIfBackground()
+
+  if (!Notification.isSupported()) {
+    return
+  }
+
+  notificationSeq += 1
   const notification = new Notification({
+    id: `agentdeck-${terminalId}-${notificationSeq}`,
     title: 'AgentDeck',
     body: 'Bir terminal dikkatinizi bekliyor.',
     silent: true
   })
+  liveNotifications.add(notification)
+  const release = (): void => {
+    liveNotifications.delete(notification)
+  }
+  notification.once('close', release)
+  notification.once('failed', () => {
+    release()
+    bounceDockIfBackground()
+  })
+  notification.once('click', () => {
+    const window = BrowserWindow.getAllWindows()[0]
+    if (window && !window.isDestroyed()) {
+      window.show()
+      window.focus()
+    }
+  })
   notification.show()
+}
+
+function applyAgentNotify(terminalId: string): void {
+  const current = attentionByTerminal.get(terminalId) ?? createAttentionContext()
+  const looking = focusedTerminalId === terminalId && isWindowFocused()
+  const { context: next, ring } = applyCliNotify(current, {
+    suppressNotify: looking
+  })
+  updateAttentionState(terminalId, next)
+  if (ring) {
+    playCompletionSound(terminalId)
+  }
 }
 
 function resetAttentionSession(): void {
@@ -273,14 +319,17 @@ function ensurePtyCallbacks(): void {
 
     const kind = classifyPtyOutput(data)
     if (kind === 'notify' && isAgentTerminal(terminalId)) {
+      applyAgentNotify(terminalId)
+    } else if (
+      kind === 'activity' &&
+      looksLikeAgentIdle(data) &&
+      isAgentTerminal(terminalId)
+    ) {
       const current = attentionByTerminal.get(terminalId) ?? createAttentionContext()
-      const looking = focusedTerminalId === terminalId && isWindowFocused()
-      const { context: next, ring } = applyCliNotify(current, {
-        suppressNotify: looking
-      })
-      updateAttentionState(terminalId, next)
-      if (ring) {
-        playCompletionSound(terminalId)
+      if (shouldNotifyIdleChrome(current)) {
+        applyAgentNotify(terminalId)
+      } else {
+        handleAttentionEvent(terminalId, 'activity')
       }
     } else if (kind === 'content') {
       handleAttentionEvent(terminalId, 'output')

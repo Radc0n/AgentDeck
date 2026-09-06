@@ -4,7 +4,8 @@ import {
   applyCliNotify,
   createAttentionContext,
   evaluateAttentionTimeout,
-  isFocusedCompletion
+  isFocusedCompletion,
+  shouldNotifyIdleChrome
 } from './attentionMonitor'
 
 describe('attentionMonitor', () => {
@@ -240,6 +241,21 @@ describe('attentionMonitor', () => {
     const ctx = createAttentionContext()
     const next = applyAttentionEvent(ctx, 'activity', 1_000)
     expect(next).toEqual(ctx)
+  })
+
+  it('idle chrome yalnızca ajan yanıtladıktan sonra bildirim üretir', () => {
+    let composing = createAttentionContext()
+    composing = applyAttentionEvent(composing, 'userInput', 500)
+    expect(shouldNotifyIdleChrome(composing)).toBe(false)
+
+    composing = applyAttentionEvent(composing, 'activity', 800)
+    expect(shouldNotifyIdleChrome(composing)).toBe(false)
+
+    let answered = applyAttentionEvent(composing, 'output', 1_200)
+    expect(shouldNotifyIdleChrome(answered)).toBe(true)
+
+    answered = applyAttentionEvent(answered, 'bell', 1_300)
+    expect(shouldNotifyIdleChrome(answered)).toBe(false)
   })
 
   it('sekmeden dönünce odak soğuması + suppressNotify hayalet rozet üretmez', () => {
