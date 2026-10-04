@@ -203,6 +203,30 @@ function focusTerminalFromNotification(terminalId: string): void {
   sendToRenderer(IPC_CHANNELS.FOCUS_TERMINAL, payload)
 }
 
+/**
+ * İkinci bir AgentDeck süreci açılmak istendiğinde (ör. macOS bildirim tıklaması aynı
+ * bundle ID'li başka bir .app kopyasını başlattığında) mevcut pencereye dön. Tıklama
+ * bilgisi yeni sürece gittiği için hangi toast'a tıklandığını bilemeyiz; en son
+ * bildirilen ve hâlâ bakılmamış terminale odaklanırız.
+ */
+export function focusFromSecondInstance(): void {
+  const window = BrowserWindow.getAllWindows()[0]
+  if (!window || window.isDestroyed()) {
+    return
+  }
+  const lastNotified = [...notifiedTerminals].at(-1)
+  traceAttention(`second-instance: lastNotified=${lastNotified?.slice(0, 8) ?? '-'}`)
+  if (lastNotified) {
+    focusTerminalFromNotification(lastNotified)
+    return
+  }
+  if (window.isMinimized()) {
+    window.restore()
+  }
+  window.show()
+  window.focus()
+}
+
 function maybeNotifyAttention(terminalId: string): void {
   // Pencere odaktaysa kullanıcı zaten uygulamaya bakıyor; in-app glow yeterli.
   if (isWindowFocused()) {
@@ -249,6 +273,7 @@ function maybeNotifyAttention(terminalId: string): void {
     bounceDockIfBackground()
   })
   notification.once('click', () => {
+    traceAttention(`toast click: ${terminalId.slice(0, 8)}`)
     focusTerminalFromNotification(terminalId)
   })
   notification.show()

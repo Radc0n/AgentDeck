@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, net, protocol, screen, session } from 'electr
 import { existsSync } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { pathToFileURL } from 'url'
-import { registerIpcHandlers, trustRenderer } from './ipc'
+import { focusFromSecondInstance, registerIpcHandlers, trustRenderer } from './ipc'
 
 const APP_SCHEME = 'agentdeck'
 const APP_HOST = 'bundle'
@@ -140,19 +140,31 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
-  configureApplicationMenu()
-  registerApplicationProtocol()
-  configureSessionSecurity()
-  registerIpcHandlers()
-  createWindow()
+// Tek örnek: macOS bildirim tıklaması aynı bundle ID'li başka bir .app kopyasını
+// (ör. dist/ ve /Applications) başlatabilir; yeni oturum açmak yerine mevcut pencereye dön.
+const hasInstanceLock = app.requestSingleInstanceLock()
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
-    }
+if (!hasInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    focusFromSecondInstance()
   })
-})
+
+  app.whenReady().then(() => {
+    configureApplicationMenu()
+    registerApplicationProtocol()
+    configureSessionSecurity()
+    registerIpcHandlers()
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
+  })
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
