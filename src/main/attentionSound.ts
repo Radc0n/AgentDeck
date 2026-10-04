@@ -109,7 +109,7 @@ function attentionSoundSpawn(
  * kısayolu olmayan win-unpacked toast'ı sessiz/yok, macOS'ta da
  * paketli uygulamada autoplay güvenilir değil.
  */
-export function playAttentionSound(): void {
+export function playAttentionSound(trace: (line: string) => void = () => {}): void {
   const spec = attentionSoundSpawn()
   if (!spec) {
     return
@@ -119,8 +119,12 @@ export function playAttentionSound(): void {
     windowsHide: true,
     stdio: 'ignore'
   })
-  child.on('error', () => {
+  child.on('error', (error) => {
     // powershell/afplay yoksa veya spawn başarısızsa uygulamayı düşürme.
+    trace(`sound error: ${error.message}`)
+  })
+  child.on('exit', (code) => {
+    trace(`sound exit: ${spec.file} code=${code}`)
   })
   child.unref()
 }

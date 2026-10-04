@@ -109,13 +109,6 @@ export function useTerminalIO(
       )
     })
 
-    const dataDisposable = terminal.onData((data) => {
-      void window.agentdeck.writeTerminal({ terminalId, data })
-      if (attachSettled && focusedRef.current && isTurnStartingInput(data)) {
-        void window.agentdeck.reportTerminalUserInput({ terminalId })
-      }
-    })
-
     const reportFocus = (): void => {
       focusedRef.current = true
       void window.agentdeck.reportTerminalFocus({ terminalId })
@@ -127,6 +120,22 @@ export function useTerminalIO(
     }
 
     const element = terminal.element
+
+    const dataDisposable = terminal.onData((data) => {
+      void window.agentdeck.writeTerminal({ terminalId, data })
+      if (!attachSettled || !isTurnStartingInput(data)) {
+        return
+      }
+      // Yeni sekmede xterm odağı dinleyiciler bağlanmadan alabiliyor; focus olayı
+      // hiç gelmez ve yazı "kullanıcı sormadı" sayılıp bildirim kaybolur.
+      // Klavye girdisi geldiyse gerçek DOM odağına bak.
+      if (!focusedRef.current && element?.contains(document.activeElement)) {
+        reportFocus()
+      }
+      if (focusedRef.current) {
+        void window.agentdeck.reportTerminalUserInput({ terminalId })
+      }
+    })
     element?.addEventListener('focus', reportFocus, true)
     element?.addEventListener('blur', reportBlur, true)
     element?.addEventListener('mousedown', reportFocus)

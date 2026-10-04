@@ -301,6 +301,7 @@ uygulamada: `open -n --env AGENTDECK_TRACE_ATTENTION=/tmp/attn.log dist/mac-arm6
 | Ses var rozet yok, bakıyorsun | Beklenen (`suppressNotify`) |
 | macOS toast yok, ding var | İmza / UNNotification `failed`; Dock zıplaması yedek. Sistem Ayarları > Bildirimler > AgentDeck |
 | Claude / Codex tur bitince sessiz | Başlık spinner glifi değişti mi? `AGENTDECK_TRACE_ATTENTION=/tmp/attn.log` ile `notify` satırı geliyor mu? |
+| Yeni sekmede yazınca hiç bildirim yok | Günlükte o terminal için `userInput` var mı? Yoksa `useTerminalIO` odağı kaçırdı (focus olayı dinleyiciden önce) — onData'da `document.activeElement` kontrolü |
 | Açılışta tek ding | Terminal sorgu cevabı `userInput` sayılıyor (`terminalInput.ts` CSI/OSC/DCS cevapları) |
 | Antigravity tur bitince sessiz | Idle footer (`? for shortcuts`) classify edilmiyor; alt-screen saat 3 sn yedeği öldürüyor |
 

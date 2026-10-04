@@ -356,7 +356,8 @@ function playCompletionSound(terminalId: string): void {
   lastCompletionSoundAt.set(terminalId, now)
 
   if (process.platform === 'win32' || process.platform === 'darwin') {
-    playAttentionSound()
+    traceAttention(`${terminalId.slice(0, 8)} sound`)
+    playAttentionSound(traceAttention)
     return
   }
   ringTerminal(terminalId)
