@@ -28,7 +28,8 @@ olmayan `win-unpacked` toast’ı sessiz veya yok.
    Dışarıdaki Terminal / harici Grok için. AgentDeck PTY’de kanca no-op
    (`AGENTDECK=1`). Windows kancası PowerShell SoundPlayer, macOS kancası `afplay`.
 2. **AgentDeck dikkat makinesi** (`attentionMonitor.ts`)
-   BEL / OSC notify ve “3 sn sessizlik” yedeği. Rozet + “bu tur çalındı” kilidi.
+   BEL / OSC notify, onay kartı ve idle chrome. Rozet + “bu tur çalındı” kilidi.
+   3 sn sessizlik yedeği **bildirim üretmez** — düşünme/araç durakları sahte ding olur.
 3. **Main-process sesi** (`attentionSound.ts`)
    Electron renderer `AudioContext` / HTMLAudio paketli uygulamada ve odak
    dışındayken güvenilir değil. Tamamlanma ding’i Windows’ta PowerShell,
@@ -46,18 +47,22 @@ PTY çıktısı
   → notify + ajan profili      applyCliNotify
   → content                    output (busy)
   → activity                   başlık/progress: sessizlik saati yenilenir, tur sayılmaz
-  → 400 ms poll                evaluateAttentionTimeout (3 sn sessizlik yedeği)
+  → advanceTitleSpinner        OSC 0/2 başlık spinner'ı kalktı → tur bitti (applyCliNotify)
+  → 400 ms poll                evaluateAttentionTimeout (busy → idle; ding yok)
   → ring?                      playCompletionSound
        win32  → playAttentionSound()   (PowerShell SoundPlayer)
        darwin → playAttentionSound()   (afplay sistem sesi)
        diğer  → ringTerminal()         (renderer WAV)
+  → needsAttention             macOS Dock rozeti = bekleyen ajan sayısı
   → needsAttention + pencere odakta değil
-                               Electron Notification (sessiz toast)
+                               Electron Notification (sessiz toast, "Claude 1 · proje")
+                               tıklanınca FOCUS_TERMINAL → o proje + sekme açılır
   → renderer                   ATTENTION_CHANGED → sekme/proje rozeti
 ```
 
 CLI notify gelmezse (Grok odak bilmez, `unfocused` varsayılanı, TERM_PROGRAM
-bilinmiyor) 3 sn sessizlik yedeği yine ding üretir.
+bilinmiyor) `condition=always` BEL yolunu açar. Sessizlik tek başına ding
+üretmez: ajan düşünürken veya araç çalışırken token gelmez.
 
 Antigravity (agy) alt-screen TUI her karede sohbet + saat çizer. Bunu `content`
 saymak 3 sn yedeği hiç doldurmaz; BEL de Windows native toast kadar gelmez.
@@ -65,9 +70,33 @@ Footer `? for shortcuts` (ve `esc to cancel` yoksa) ajan yanıtladıktan sonra
 tur bitişi sayılır. Onay/picker chrome (`No, deny access`, `↑/↓ navigate`)
 Grok kartı gibi hemen notify.
 
+### Ajan başına tur sinyali (macOS’ta ölçüldü, 2026-10-04)
+
+`TERM_PROGRAM=AgentDeck` bilinmeyen terminal olduğu için CLI’ların çoğu BEL /
+OSC 9 göndermez. Gerçek PTY’de ölçülen işaretler:
+
+| Ajan | BEL | Tur bitişi işareti |
+|---|---|---|
+| Claude Code | yok | başlık `◐◑◒◓ …` → `✳ …` |
+| Codex | yok | başlık braille spinner `⠇ …` → spinner’sız başlık |
+| Grok | var | braille spinner başlık + BEL (kanca `condition=always`) |
+| Antigravity | yok | footer `? for shortcuts` (`esc to cancel` yokken) |
+| Cursor Agent | yok | footer `Add a follow-up` (`ctrl+c to stop` yokken) |
+| OpenCode | yok | **güvenilir işaret yok** — bildirim üretmez |
+
+Başlık spinner’ı (`isSpinnerTitle`: U+2800–28FF veya U+25D0–25D3) dönerken
+spinner’sız başlığa geçiş `shouldNotifyTitleComplete` ile bildirir. Busy şartı
+yok: uzun düşünmede poll busy → idle indirmiş olabilir, spinner zaten kanıt.
+
+xterm’in TUI sorgularına otomatik cevapları (DA `c`, CPR `R`, DECRPM `$y`,
+OSC renk, DCS) `isTurnStartingInput` için yazı değildir. Sayılırsa oturum
+açılışında `hasUserEngaged` sahte yanar ve başlık spinner’ı açılışta ding üretir.
+
 macOS Electron 42+ toast `UNNotification` ister: nesne GC edilirse veya imza
 yoksa `failed` sessiz kalır. Toast nesnesi Set’te tutulur, `id` tekildir,
-pencere arkadayken Dock bir kez zıplar.
+pencere arkadayken Dock bir kez zıplar. `npm run dev` imzasız `Electron.app`
+olarak çalışır; toast `UNErrorDomain 1` (izin yok) ile düşer. Toast’ı
+`npm run dist:mac` çıktısıyla dene — ad-hoc imzalı pakette `show` geliyor.
 
 Seçmeli soru kartı turu **bitirmez** (`turn_complete` yok) ve resmi olay
 listesinde de yok. Kart TUI’si sürekli çizildiği için 3 sn yedek de dolmaz.
@@ -92,9 +121,9 @@ Durumlar: `idle` → `busy` → `needsAttention`.
 - `lastFocusAt` + `focusCooldownMs` (2,5 sn) — sekmeye dönüşteki TUI yeniden çizimi
   yeni ajan yanıtı sayılmaz.
 - `suppressNotify` — bu terminale **ve** pencereye bakıyorsan rozet yok; ses yine çalar
-  (`applyCliNotify.ring` veya `isFocusedCompletion`).
+  (`applyCliNotify.ring`).
 
-Sabitler: `busyTimeoutMs = 3000`, `focusCooldownMs = 2500`.
+Sabitler: `busyTimeoutMs = 3000` (yalnız busy→idle), `focusCooldownMs = 2500`.
 
 `isAgentTerminal`: `grok` / `claude` / `cursor` / `codex` / `antigravity` / `opencode` / `custom`.
 `shell` hiç bildirim üretmez.
@@ -217,7 +246,8 @@ Kanca `AGENTDECK` ile no-op olur. Bu değişken kalkarsa dış kanca da çalar �
 |---|---|
 | `src/main/attentionMonitor.ts` | FSM, CLI notify, odak tamamlanma |
 | `src/main/attentionMonitor.test.ts` | FSM sözleşmesi |
-| `src/main/ptyOutput.ts` | BEL / OSC 9 / 99 / 777; başlık-progress activity |
+| `src/main/ptyOutput.ts` | BEL / OSC 9 / 99 / 777; başlık-progress activity; başlık spinner; idle footer |
+| `src/main/attentionNotice.ts` | toast başlığı (sekme · proje), Dock rozeti metni |
 | `src/main/bellDetect.ts` | `stripRealBell` — gerçek BEL xterm’e gitmez |
 | `src/main/attentionSound.ts` | Windows PowerShell / macOS afplay ding |
 | `src/main/grokNotifications.ts` | `config.toml` birleştirme |
@@ -228,7 +258,7 @@ Kanca `AGENTDECK` ile no-op olur. Bu değişken kalkarsa dış kanca da çalar �
 | `src/renderer/src/hooks/useTerminalIO.ts` | focus/input/bell IPC |
 | `src/renderer/src/projectAttention.ts` | proje sekmesinde unread noktası |
 | `src/renderer/src/attentionSound.ts` | renderer WAV |
-| `src/shared/ipc.ts` | `TERMINAL_BELL`, `ATTENTION_CHANGED`, dismiss/reset |
+| `src/shared/ipc.ts` | `TERMINAL_BELL`, `ATTENTION_CHANGED`, `FOCUS_TERMINAL`, dismiss/reset |
 
 Test: `npx vitest run` — attention / grokNotifications / attentionSound / ptyOutput
 paketleri yeşil kalmalı.
@@ -255,22 +285,29 @@ paketleri yeşil kalmalı.
 
 ## İleride bozulursa bakılacak yer
 
+Tanı: `AGENTDECK_TRACE_ATTENTION=<dosya>` ortam değişkeni focus / userInput /
+durum geçişi / notify / Dock rozeti / toast `show`-`failed` satırlarını o
+dosyaya yazar (`npm run dev` main stdout’u güvenilir iletmiyor). Paketli
+uygulamada: `open -n --env AGENTDECK_TRACE_ATTENTION=/tmp/attn.log dist/mac-arm64/AgentDeck.app`.
+
 | Semptom | İlk bakış |
 |---|---|
 | Dış Grok öter, AgentDeck sessiz | `npm run dev` tam restart? Yeni grok sekmesi? `playAttentionSound` spawn? |
 | AgentDeck + dış Grok çift öter | `AGENTDECK=1` PTY’de mi? Hook hâlâ `exit 0` mu? |
 | Açılır açılmaz ding | `session_ready` config’e mi girdi? `hasUserEngaged` atlandı mı? |
-| Tur ortasında erken ding | 3 sn sessizlik; ajan düşünürken token yok |
+| Tur ortasında erken ding | Sessizlik yedeği geri geldiyse; Grok BEL erken mi? |
 | Config bozuldu | `~/.grok/config.toml` işaret / çift tablo / kuyruk silindi |
 | Rozet yanıyor ses yok | Windows PowerShell / macOS afplay yolu yok; spawn error yutuluyor |
 | Ses var rozet yok, bakıyorsun | Beklenen (`suppressNotify`) |
 | macOS toast yok, ding var | İmza / UNNotification `failed`; Dock zıplaması yedek. Sistem Ayarları > Bildirimler > AgentDeck |
+| Claude / Codex tur bitince sessiz | Başlık spinner glifi değişti mi? `AGENTDECK_TRACE_ATTENTION=/tmp/attn.log` ile `notify` satırı geliyor mu? |
+| Açılışta tek ding | Terminal sorgu cevabı `userInput` sayılıyor (`terminalInput.ts` CSI/OSC/DCS cevapları) |
 | Antigravity tur bitince sessiz | Idle footer (`? for shortcuts`) classify edilmiyor; alt-screen saat 3 sn yedeği öldürüyor |
 
 ## Kasıtlı olarak yapılmayanlar
 
 - Claude / Codex / Cursor için benzer CLI config yazımı yok (onların kendi
-  notify’si + 3 sn yedek).
+  notify’si + onay kartı / idle chrome).
 - `config.toml` gerçek TOML merge değil.
 - Bildirimler henüz commit/PR değil (clipboard PR ayrı, merge edildi).
 

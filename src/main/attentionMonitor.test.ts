@@ -4,8 +4,8 @@ import {
   applyCliNotify,
   createAttentionContext,
   evaluateAttentionTimeout,
-  isFocusedCompletion,
-  shouldNotifyIdleChrome
+  shouldNotifyIdleChrome,
+  shouldNotifyTitleComplete
 } from './attentionMonitor'
 
 describe('attentionMonitor', () => {
@@ -31,18 +31,12 @@ describe('attentionMonitor', () => {
   it('bu tur zaten bildirildiyse bell tekrar yakmaz', () => {
     let ctx = createAttentionContext()
     ctx = applyAttentionEvent(ctx, 'userInput', 500)
-    ctx = applyAttentionEvent(ctx, 'output', 1_000)
-    ctx = evaluateAttentionTimeout(
-      ctx,
-      12_000,
-      { busyTimeoutMs: 10_000 },
-      { suppressNotify: true }
-    )
+    ctx = applyAttentionEvent(ctx, 'bell', 1_000)
     expect(ctx.responseNotified).toBe(true)
 
     const next = applyAttentionEvent(ctx, 'bell', 13_000)
 
-    expect(next.state).toBe('idle')
+    expect(next.state).toBe('needsAttention')
     expect(next.responseNotified).toBe(true)
   })
 
@@ -55,16 +49,16 @@ describe('attentionMonitor', () => {
     expect(next.hasUserEngaged).toBe(false)
   })
 
-  it('kullanıcı yazdıktan sonra ajan yanıt verirse zaman aşımı needsAttention üretir', () => {
+  it('kullanıcı yazdıktan sonra ajan yanıt verirse zaman aşımı idle döner, bildirim yok', () => {
     let ctx = createAttentionContext()
     ctx = applyAttentionEvent(ctx, 'userInput', 500)
     ctx = applyAttentionEvent(ctx, 'output', 1_000)
 
     const next = evaluateAttentionTimeout(ctx, 12_000, { busyTimeoutMs: 10_000 })
 
-    expect(next.state).toBe('needsAttention')
-    expect(next.responseNotified).toBe(true)
-    expect(isFocusedCompletion(ctx, next)).toBe(false)
+    expect(next.state).toBe('idle')
+    expect(next.responseNotified).toBe(false)
+    expect(next.hasUserEngaged).toBe(true)
   })
 
   it('kullanıcı yazdı ama ajan yanıt vermediyse zaman aşımı idle döner', () => {
@@ -76,7 +70,6 @@ describe('attentionMonitor', () => {
     expect(next.state).toBe('idle')
     expect(next.hasUserEngaged).toBe(true)
     expect(next.lastUserInputAt).toBe(500)
-    expect(isFocusedCompletion(ctx, next)).toBe(false)
   })
 
   it('ajan geç yanıt verirse ilk token ve sonraki bell hâlâ sayılır', () => {
@@ -98,7 +91,7 @@ describe('attentionMonitor', () => {
     let ctx = createAttentionContext()
     ctx = applyAttentionEvent(ctx, 'userInput', 500)
     ctx = applyAttentionEvent(ctx, 'output', 1_000)
-    ctx = evaluateAttentionTimeout(ctx, 12_000, { busyTimeoutMs: 10_000 })
+    ctx = applyAttentionEvent(ctx, 'bell', 1_100)
     expect(ctx.state).toBe('needsAttention')
 
     const next = applyAttentionEvent(ctx, 'output', 13_000)
@@ -106,22 +99,16 @@ describe('attentionMonitor', () => {
     expect(next.state).toBe('needsAttention')
   })
 
-  it('odaklı terminalde sezgisel zaman aşımı rozet yakmaz', () => {
+  it('odaklı terminalde sezgisel zaman aşımı rozet yakmaz ve bel kilidi koymaz', () => {
     let ctx = createAttentionContext()
     ctx = applyAttentionEvent(ctx, 'userInput', 500)
     ctx = applyAttentionEvent(ctx, 'output', 1_000)
 
-    const next = evaluateAttentionTimeout(
-      ctx,
-      12_000,
-      { busyTimeoutMs: 10_000 },
-      { suppressNotify: true }
-    )
+    const next = evaluateAttentionTimeout(ctx, 12_000, { busyTimeoutMs: 10_000 })
 
     expect(next.state).toBe('idle')
-    expect(next.responseNotified).toBe(true)
+    expect(next.responseNotified).toBe(false)
     expect(next.hasUserEngaged).toBe(true)
-    expect(isFocusedCompletion(ctx, next)).toBe(true)
   })
 
   it('zaman aşımı dolmadan busy kalır', () => {
@@ -215,13 +202,15 @@ describe('attentionMonitor', () => {
     expect(duringCooldown.lastOutputAt).toBe(1_200)
   })
 
-  it('varsayılan 3 sn sessizlikten sonra needsAttention üretir', () => {
+  it('varsayılan 3 sn sessizlikten sonra idle olur, bildirim üretmez', () => {
     let ctx = createAttentionContext()
     ctx = applyAttentionEvent(ctx, 'userInput', 500)
     ctx = applyAttentionEvent(ctx, 'output', 1_000)
 
     expect(evaluateAttentionTimeout(ctx, 3_500).state).toBe('busy')
-    expect(evaluateAttentionTimeout(ctx, 4_000).state).toBe('needsAttention')
+    const idle = evaluateAttentionTimeout(ctx, 4_000)
+    expect(idle.state).toBe('idle')
+    expect(idle.responseNotified).toBe(false)
   })
 
   it('activity sessizlik saatini yeniler ama ajan yanıtı sayılmaz', () => {
@@ -234,7 +223,30 @@ describe('attentionMonitor', () => {
     expect(ctx.lastOutputAt).toBe(3_500)
     expect(ctx.lastAgentOutputAt).toBe(1_000)
     expect(evaluateAttentionTimeout(ctx, 5_500).state).toBe('busy')
-    expect(evaluateAttentionTimeout(ctx, 6_500).state).toBe('needsAttention')
+    const idle = evaluateAttentionTimeout(ctx, 6_500)
+    expect(idle.state).toBe('idle')
+    expect(idle.responseNotified).toBe(false)
+  })
+
+  it('düşünme/araç sessizliği sahte bildirim üretmez; sonraki bell hâlâ çalar', () => {
+    let ctx = createAttentionContext()
+    ctx = applyAttentionEvent(ctx, 'userInput', 500)
+    ctx = applyAttentionEvent(ctx, 'output', 1_000)
+    ctx = evaluateAttentionTimeout(ctx, 4_500)
+
+    expect(ctx.state).toBe('idle')
+    expect(ctx.responseNotified).toBe(false)
+
+    ctx = applyAttentionEvent(ctx, 'output', 20_000)
+    expect(ctx.state).toBe('busy')
+
+    ctx = evaluateAttentionTimeout(ctx, 24_000)
+    expect(ctx.state).toBe('idle')
+    expect(ctx.responseNotified).toBe(false)
+
+    const notified = applyAttentionEvent(ctx, 'bell', 40_000)
+    expect(notified.state).toBe('needsAttention')
+    expect(notified.responseNotified).toBe(true)
   })
 
   it('idle iken activity yok sayılır', () => {
@@ -258,20 +270,35 @@ describe('attentionMonitor', () => {
     expect(shouldNotifyIdleChrome(answered)).toBe(false)
   })
 
-  it('sekmeden dönünce odak soğuması + suppressNotify hayalet rozet üretmez', () => {
+  it('sekmeden dönünce odak soğuması hayalet rozet üretmez', () => {
     let ctx = createAttentionContext()
     ctx = applyAttentionEvent(ctx, 'userInput', 100)
     ctx = applyAttentionEvent(ctx, 'output', 200)
     ctx = applyAttentionEvent(ctx, 'focus', 10_000)
     ctx = applyAttentionEvent(ctx, 'output', 10_100, { focusCooldownMs: 2_500 })
 
-    const next = evaluateAttentionTimeout(
-      ctx,
-      21_000,
-      { busyTimeoutMs: 10_000 },
-      { suppressNotify: true }
-    )
+    const next = evaluateAttentionTimeout(ctx, 21_000, { busyTimeoutMs: 10_000 })
 
     expect(next.state).toBe('idle')
   })
+
+  it('başlık spinner bitişi yalnız kullanıcı sorup ajan yanıtlayınca bildirir', () => {
+    const fresh = createAttentionContext()
+    expect(shouldNotifyTitleComplete(fresh)).toBe(false)
+
+    let ctx = applyAttentionEvent(fresh, 'userInput', 100)
+    expect(shouldNotifyTitleComplete(ctx)).toBe(false)
+
+    ctx = applyAttentionEvent(ctx, 'output', 200)
+    expect(shouldNotifyTitleComplete(ctx)).toBe(true)
+
+    // Uzun düşünmede poll busy → idle indirmiş olabilir; yine bildirilir.
+    const idled = evaluateAttentionTimeout(ctx, 10_000)
+    expect(idled.state).toBe('idle')
+    expect(shouldNotifyTitleComplete(idled)).toBe(true)
+
+    const rung = applyCliNotify(idled).context
+    expect(shouldNotifyTitleComplete(rung)).toBe(false)
+  })
 })
+

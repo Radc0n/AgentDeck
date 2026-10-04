@@ -19,7 +19,7 @@ export interface AttentionContext {
 }
 
 export interface AttentionConfig {
-  /** Ajan yanıt verdikten sonra bu süre boyunca çıktı gelmezse bildirim yanar. */
+  /** Ajan çıktısı bu süre sustuktan sonra busy göstergesi iner. Tur bitişi değildir. */
   busyTimeoutMs: number
   /** Odak sonrası TUI gürültüsünün yeni tur sayılmayacağı süre. */
   focusCooldownMs: number
@@ -69,6 +69,20 @@ function agentRespondedAfterUserInput(ctx: AttentionContext): boolean {
 export function shouldNotifyIdleChrome(ctx: AttentionContext): boolean {
   return (
     ctx.state === 'busy' &&
+    !ctx.responseNotified &&
+    ctx.hasUserEngaged &&
+    agentRespondedAfterUserInput(ctx)
+  )
+}
+
+/**
+ * Başlık spinner'ı bitti (Claude / Codex / Grok). Busy→idle poll'u uzun
+ * düşünmede önce davranmış olabilir; spinner'ın kendisi ajanın çalıştığının
+ * kanıtı olduğundan busy şartı yok.
+ */
+export function shouldNotifyTitleComplete(ctx: AttentionContext): boolean {
+  return (
+    ctx.state !== 'needsAttention' &&
     !ctx.responseNotified &&
     ctx.hasUserEngaged &&
     agentRespondedAfterUserInput(ctx)
@@ -166,16 +180,15 @@ export function applyAttentionEvent(
 }
 
 /**
- * Busy oturumda ajan çıktısı sustuğunda:
- * - Kullanıcı yazdıktan sonra gerçek ajan çıktısı geldiyse → needsAttention (bir kez)
- * - Kullanıcı o terminale bakıyorsa → idle (gördü sayılır)
- * - Ajan hiç yanıt vermediyse veya bildirim zaten gösterildiyse → idle
+ * Busy oturumda ajan çıktısı sustuğunda idle'a in.
+ * Sessizlik tur bitişi değildir — düşünme ve araç çağrıları token üretmez.
+ * Bildirim yalnız BEL / onay kartı / idle chrome ile gelir; bu yol
+ * responseNotified kilidi koymaz ki gerçek bitiş kaçmasın.
  */
 export function evaluateAttentionTimeout(
   ctx: AttentionContext,
   now: number,
-  config: Partial<AttentionConfig> = {},
-  options: AttentionTimeoutOptions = {}
+  config: Partial<AttentionConfig> = {}
 ): AttentionContext {
   const resolved = resolveConfig(config)
 
@@ -192,41 +205,10 @@ export function evaluateAttentionTimeout(
     return ctx
   }
 
-  if (agentRespondedAfterUserInput(ctx) && !ctx.responseNotified) {
-    if (options.suppressNotify) {
-      return {
-        ...ctx,
-        state: 'idle',
-        responseNotified: true
-      }
-    }
-
-    return {
-      ...ctx,
-      state: 'needsAttention',
-      responseNotified: true
-    }
-  }
-
-  // Ajan henüz yanıt vermedi — idle ol ama "kullanıcı sordu"yu unutma;
-  // geç gelen OSC/BEL veya ilk token yok sayılmasın.
   return {
     ...ctx,
     state: 'idle'
   }
-}
-
-/** Odaklı terminalde rozet yok ama cevap bitti — o terminalin bell'i çalsın. */
-export function isFocusedCompletion(
-  previous: AttentionContext,
-  next: AttentionContext
-): boolean {
-  return (
-    previous.state === 'busy' &&
-    next.state === 'idle' &&
-    next.responseNotified &&
-    !previous.responseNotified
-  )
 }
 
 /**

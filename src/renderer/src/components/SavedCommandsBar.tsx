@@ -32,7 +32,9 @@ export function SavedCommandsBar(): React.JSX.Element {
         id,
         profile: 'custom',
         cwd: activeProject.path,
-        command
+        command,
+        label,
+        projectName: activeProject.name
       })
 
       addTerminal(activeProject.id, terminal)

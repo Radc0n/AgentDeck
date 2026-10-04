@@ -59,6 +59,8 @@ export interface CreateTerminalRequest {
   profile: TerminalProfile
   cwd: string
   command?: string
+  label?: string
+  projectName?: string
 }
 
 export interface CreateTerminalResult {
@@ -126,6 +128,10 @@ export interface ClipboardReadResult {
   hasImage: boolean
 }
 
+export interface FocusTerminalEvent {
+  terminalId: string
+}
+
 export interface AgentDeckBridge {
   createTerminal: (request: CreateTerminalRequest) => Promise<CreateTerminalResult>
   writeTerminal: (request: TerminalWriteRequest) => Promise<void>
@@ -150,6 +156,7 @@ export interface AgentDeckBridge {
   onTerminalSpawnError: (callback: (event: TerminalSpawnErrorEvent) => void) => Unsubscribe
   onTerminalBell: (callback: (event: TerminalBellEvent) => void) => Unsubscribe
   onAttentionChanged: (callback: (event: AttentionChangedEvent) => void) => Unsubscribe
+  onFocusTerminal: (callback: (event: FocusTerminalEvent) => void) => Unsubscribe
 }
 
 declare module '*.wav?url' {

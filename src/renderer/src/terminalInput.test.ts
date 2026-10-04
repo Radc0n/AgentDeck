@@ -57,3 +57,19 @@ describe('isTurnStartingInput', () => {
     expect(isTurnStartingInput('\x1b[<0;12;8M')).toBe(false)
   })
 })
+
+describe('terminal sorgu cevapları', () => {
+  it('DA, CPR, DECRPM, OSC renk ve DCS cevapları kullanıcı girdisi değildir', () => {
+    expect(isTurnStartingInput('\x1b[?1;2c')).toBe(false)
+    expect(isTurnStartingInput('\x1b[>0;276;0c')).toBe(false)
+    expect(isTurnStartingInput('\x1b[12;1R')).toBe(false)
+    expect(isTurnStartingInput('\x1b[?2026;2$y')).toBe(false)
+    expect(isTurnStartingInput('\x1b]11;rgb:0b0b/0b0b/0b0b\x1b\\')).toBe(false)
+    expect(isTurnStartingInput('\x1bP>|xterm.js(5.5.0)\x1b\\')).toBe(false)
+  })
+
+  it('cevaptan sonra gelen yazı yine sayılır', () => {
+    expect(isTurnStartingInput('\x1b[?1;2ca')).toBe(true)
+  })
+})
+

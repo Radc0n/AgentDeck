@@ -20,6 +20,7 @@ export const IPC_CHANNELS = {
   TERMINAL_SPAWN_ERROR: 'agentdeck:terminal:spawnError',
   TERMINAL_BELL: 'agentdeck:terminal:bell',
   ATTENTION_CHANGED: 'agentdeck:attention:changed',
+  FOCUS_TERMINAL: 'agentdeck:terminal:focus',
   ATTENTION_RESET_SESSION: 'agentdeck:attention:resetSession',
   ATTENTION_DISMISS_TERMINALS: 'agentdeck:attention:dismissTerminals',
   PROJECT_CHECK_PATH: 'agentdeck:project:checkPath',
@@ -35,6 +36,10 @@ export interface CreateTerminalRequest {
   profile: TerminalProfile
   cwd: string
   command?: string
+  /** Bildirimde gösterilecek sekme adı (ör. "Claude 2"). */
+  label?: string
+  /** Bildirimde gösterilecek proje adı. */
+  projectName?: string
 }
 
 export interface CreateTerminalResult {
@@ -71,6 +76,10 @@ export interface TerminalExitEvent {
 export interface AttentionChangedEvent {
   terminalId: string
   state: AttentionState
+}
+
+export interface FocusTerminalEvent {
+  terminalId: string
 }
 
 export interface TerminalBellEvent {
@@ -131,4 +140,5 @@ export interface AgentDeckAPI {
   onTerminalSpawnError: (callback: (event: TerminalSpawnErrorEvent) => void) => Unsubscribe
   onTerminalBell: (callback: (event: TerminalBellEvent) => void) => Unsubscribe
   onAttentionChanged: (callback: (event: AttentionChangedEvent) => void) => Unsubscribe
+  onFocusTerminal: (callback: (event: FocusTerminalEvent) => void) => Unsubscribe
 }

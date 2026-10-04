@@ -23,6 +23,7 @@ const TERMINAL_PROFILES = new Set<TerminalProfile>([
 
 const MAX_PATH_LENGTH = 32_767
 const MAX_COMMAND_LENGTH = 16_384
+const MAX_LABEL_LENGTH = 200
 const MAX_TERMINAL_WRITE_LENGTH = 1_048_576
 export const MAX_CLIPBOARD_TEXT_LENGTH = 1_048_576
 const MAX_TERMINAL_DIMENSION = 1_000
@@ -89,20 +90,28 @@ export function validateCreateTerminalRequest(value: unknown): CreateTerminalReq
     throw new Error('Terminal profili geçersiz.')
   }
   const profile = request.profile as TerminalProfile
+  const names = {
+    ...(request.label !== undefined && {
+      label: asBoundedString(request.label, 'Terminal adı', MAX_LABEL_LENGTH)
+    }),
+    ...(request.projectName !== undefined && {
+      projectName: asBoundedString(request.projectName, 'Proje adı', MAX_LABEL_LENGTH)
+    })
+  }
 
   if (profile === 'custom') {
     const command = asBoundedString(request.command, 'Özel komut', MAX_COMMAND_LENGTH).trim()
     if (command.length === 0) {
       throw new Error('Özel komut geçersiz.')
     }
-    return { id, profile, cwd, command }
+    return { id, profile, cwd, command, ...names }
   }
 
   if (request.command !== undefined) {
     throw new Error('Bu terminal profili özel komut kabul etmiyor.')
   }
 
-  return { id, profile, cwd }
+  return { id, profile, cwd, ...names }
 }
 
 export function validateTerminalIdRequest(value: unknown): TerminalIdRequest {

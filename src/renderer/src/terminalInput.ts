@@ -8,6 +8,11 @@ const FOCUS_REPORT = /^\x1b\[[IO]/
 const SGR_MOUSE = /^\x1b\[<[\d;]*[Mm]/
 const X10_MOUSE = /^\x1b\[M[\s\S]{3}/
 const BRACKETED_PASTE_MARKER = /^\x1b\[20[01]~/
+// xterm'in TUI sorgularına otomatik cevapları: DA (c), CPR (R), DSR (n),
+// DECRPM ($y), OSC renk cevabı, DCS (XTVERSION / DECRQSS). Kullanıcı yazısı değil.
+const CSI_REPLY = /^\x1b\[[?>=]?[\d;]*(?:[cRn]|\$y)/
+const OSC_REPLY = /^\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/
+const DCS_REPLY = /^\x1bP[\s\S]*?\x1b\\/
 
 function stripProtocolPrefix(data: string): string {
   let rest = data
@@ -20,6 +25,9 @@ function stripProtocolPrefix(data: string): string {
       .replace(SGR_MOUSE, '')
       .replace(X10_MOUSE, '')
       .replace(BRACKETED_PASTE_MARKER, '')
+      .replace(CSI_REPLY, '')
+      .replace(OSC_REPLY, '')
+      .replace(DCS_REPLY, '')
 
     if (next !== rest) {
       rest = next

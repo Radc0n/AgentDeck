@@ -60,7 +60,9 @@ export function useAddTerminal(): UseAddTerminalResult {
         await window.agentdeck.createTerminal({
           id,
           profile,
-          cwd: activeProject.path
+          cwd: activeProject.path,
+          label: name,
+          projectName: activeProject.name
         })
 
         addTerminal(activeProject.id, terminal)

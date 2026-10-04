@@ -25,4 +25,19 @@ export function useAttentionSync(): void {
       setAttention(event.terminalId, event.state)
     })
   }, [setAttention])
+
+  // Toast'a tıklanınca ilgili projeyi ve terminal sekmesini aç.
+  useEffect(() => {
+    return window.agentdeck.onFocusTerminal(({ terminalId }) => {
+      const { projects, setActiveProject, setActiveTerminal } = useWorkspaceStore.getState()
+      const project = projects.find((item) =>
+        item.terminals.some((terminal) => terminal.id === terminalId)
+      )
+      if (!project) {
+        return
+      }
+      setActiveProject(project.id)
+      setActiveTerminal(project.id, terminalId)
+    })
+  }, [])
 }

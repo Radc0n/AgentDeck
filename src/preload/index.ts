@@ -6,6 +6,7 @@ import {
   type AttentionDismissRequest,
   type CreateTerminalRequest,
   type CreateTerminalResult,
+  type FocusTerminalEvent,
   type TerminalBellEvent,
   type TerminalDataEvent,
   type TerminalExitEvent,
@@ -116,6 +117,16 @@ const agentdeck: AgentDeckAPI = {
     ipcRenderer.on(IPC_CHANNELS.ATTENTION_CHANGED, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.ATTENTION_CHANGED, listener)
+    }
+  },
+
+  onFocusTerminal: (callback) => {
+    const listener = (_event: IpcRendererEvent, payload: FocusTerminalEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.FOCUS_TERMINAL, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.FOCUS_TERMINAL, listener)
     }
   }
 }

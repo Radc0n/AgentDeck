@@ -101,13 +101,62 @@ export function looksLikeBlockingPrompt(data: string): boolean {
  * taşır — ikisi birden varsa hâlâ çalışıyor demektir.
  */
 export function looksLikeAgentIdle(data: string): boolean {
-  if (!data.includes('? for shortcuts')) {
+  if (data.includes('? for shortcuts')) {
+    return !data.includes('esc to cancel') && !data.includes('Esc to cancel')
+  }
+  // Cursor Agent: çalışırken "ctrl+c to stop", bitince yalnız "Add a follow-up".
+  if (data.includes('Add a follow-up')) {
+    return !data.includes('ctrl+c to stop')
+  }
+  return false
+}
+
+/**
+ * Claude Code ◐◑◒◓, Codex ve Grok braille (U+2800–28FF) spinner'ı pencere
+ * başlığının (OSC 0/2) başına koyar; tur bitince spinner kalkar. macOS'ta
+ * Claude ve Codex AgentDeck içinde BEL göndermez — tur bitişinin tek işareti bu.
+ */
+export function isSpinnerTitle(title: string): boolean {
+  const first = title.codePointAt(0)
+  if (first === undefined) {
     return false
   }
-  if (data.includes('esc to cancel') || data.includes('Esc to cancel')) {
-    return false
+  return (first >= 0x2800 && first <= 0x28ff) || (first >= 0x25d0 && first <= 0x25d3)
+}
+
+/** Parçadaki OSC 0 / OSC 2 pencere başlıkları, geliş sırasıyla. */
+export function extractWindowTitles(data: string): string[] {
+  const titles: string[] = []
+  let at = data.indexOf('\x1b]')
+  while (at !== -1) {
+    const osc = consumeOsc(data, at)
+    const match = /^[02];([\s\S]*)$/.exec(osc.payload)
+    if (match) {
+      titles.push(match[1])
+    }
+    at = data.indexOf('\x1b]', osc.end + 1)
   }
-  return true
+  return titles
+}
+
+/**
+ * Başlık spinner durumu. `completed` = spinner'lı başlıktan spinner'sız
+ * başlığa geçildi (ajan turu bitti). Başlık yoksa önceki durum korunur.
+ */
+export function advanceTitleSpinner(
+  wasSpinning: boolean,
+  data: string
+): { spinning: boolean; completed: boolean } {
+  let spinning = wasSpinning
+  let completed = false
+  for (const title of extractWindowTitles(data)) {
+    const next = isSpinnerTitle(title)
+    if (spinning && !next) {
+      completed = true
+    }
+    spinning = next
+  }
+  return { spinning, completed }
 }
 
 /**

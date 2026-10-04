@@ -9,6 +9,7 @@ import {
   type IpcMainInvokeEvent,
   type WebContents
 } from 'electron'
+import { appendFileSync } from 'fs'
 import { basename } from 'path'
 import {
   IPC_CHANNELS,
@@ -18,6 +19,7 @@ import {
   type ClipboardReadResult,
   type CreateTerminalRequest,
   type CreateTerminalResult,
+  type FocusTerminalEvent,
   type TerminalBellEvent,
   type TerminalDataEvent,
   type TerminalExitEvent,
@@ -30,13 +32,13 @@ import {
   createAttentionContext,
   dismissAttention,
   evaluateAttentionTimeout,
-  isFocusedCompletion,
   shouldNotifyIdleChrome,
+  shouldNotifyTitleComplete,
   type AttentionContext,
   type AttentionEvent
 } from './attentionMonitor'
 import { stripRealBell } from './bellDetect'
-import { classifyPtyOutput, looksLikeAgentIdle } from './ptyOutput'
+import { advanceTitleSpinner, classifyPtyOutput, looksLikeAgentIdle } from './ptyOutput'
 import {
   MAX_CLIPBOARD_TEXT_LENGTH,
   validateAttentionDismissRequest,
@@ -50,6 +52,7 @@ import {
 } from './ipcValidation'
 import { playAttentionSound } from './attentionSound'
 import { ensureGrokNotificationConfig } from './grokNotifications'
+import { buildAttentionNotice, dockBadgeText, type TerminalLabel } from './attentionNotice'
 import { resolveProfile } from './profiles'
 import * as ptyManager from './ptyManager'
 import { loadWorkspace, saveWorkspace } from './sessionStore'
@@ -60,6 +63,10 @@ const attentionByTerminal = new Map<string, AttentionContext>()
 // (grok/claude/cursor/codex/antigravity/opencode/custom) izin verilir; düz "shell" başıboş bir bell (\x07)
 // gönderse bile noktayı yakmamalı.
 const terminalProfiles = new Map<string, TerminalProfile>()
+// Bildirimde gösterilecek sekme/proje adları (terminal oluşturulurken renderer'dan gelir).
+const terminalLabels = new Map<string, { label?: string; projectName?: string }>()
+// Pencere başlığında ajan spinner'ı dönüyor mu (Claude / Codex / Grok tur sinyali).
+const titleSpinning = new Map<string, boolean>()
 // Bildirim gösterilmiş terminaller. Kullanıcı o terminale bakana (focus/userInput)
 // kadar aynı terminal için tekrar bildirim göstermeyiz — bell akışı (\x07) sık geldiğinde
 // oluşan spam'i önler.
@@ -102,6 +109,19 @@ function secureHandle<TArgs extends unknown[], TResult>(
     assertTrustedSender(event)
     return listener(event, ...(args as TArgs))
   })
+}
+
+/** Tanı: AGENTDECK_TRACE_ATTENTION=<dosya> dikkat olaylarını o dosyaya yazar. */
+function traceAttention(line: string): void {
+  const target = process.env.AGENTDECK_TRACE_ATTENTION
+  if (!target) {
+    return
+  }
+  try {
+    appendFileSync(target, `${new Date().toISOString()} ${line}\n`)
+  } catch {
+    // tanı yolu; uygulamayı etkilemesin
+  }
 }
 
 function isAgentTerminal(terminalId: string): boolean {
@@ -154,6 +174,35 @@ function bounceDockIfBackground(): void {
   app.dock?.bounce('informational')
 }
 
+/** macOS: Dock ikonunda yanıt bekleyen ajan sayısı. */
+function updateDockBadge(): void {
+  if (process.platform !== 'darwin' || !app.dock) {
+    return
+  }
+  let pending = 0
+  for (const [terminalId, ctx] of attentionByTerminal) {
+    if (ctx.state === 'needsAttention' && isAgentTerminal(terminalId)) {
+      pending += 1
+    }
+  }
+  app.dock.setBadge(dockBadgeText(pending))
+  traceAttention(`dock badge="${app.dock.getBadge()}"`)
+}
+
+function focusTerminalFromNotification(terminalId: string): void {
+  const window = BrowserWindow.getAllWindows()[0]
+  if (!window || window.isDestroyed()) {
+    return
+  }
+  if (window.isMinimized()) {
+    window.restore()
+  }
+  window.show()
+  window.focus()
+  const payload: FocusTerminalEvent = { terminalId }
+  sendToRenderer(IPC_CHANNELS.FOCUS_TERMINAL, payload)
+}
+
 function maybeNotifyAttention(terminalId: string): void {
   // Pencere odaktaysa kullanıcı zaten uygulamaya bakıyor; in-app glow yeterli.
   if (isWindowFocused()) {
@@ -176,10 +225,14 @@ function maybeNotifyAttention(terminalId: string): void {
   }
 
   notificationSeq += 1
+  const profile = terminalProfiles.get(terminalId)
+  const { title, body } = buildAttentionNotice(
+    profile ? { profile, ...terminalLabels.get(terminalId) } : undefined
+  )
   const notification = new Notification({
     id: `agentdeck-${terminalId}-${notificationSeq}`,
-    title: 'AgentDeck',
-    body: 'Bir terminal dikkatinizi bekliyor.',
+    title,
+    body,
     silent: true
   })
   liveNotifications.add(notification)
@@ -187,21 +240,24 @@ function maybeNotifyAttention(terminalId: string): void {
     liveNotifications.delete(notification)
   }
   notification.once('close', release)
-  notification.once('failed', () => {
+  notification.once('show', () => {
+    traceAttention(`toast show: ${title}`)
+  })
+  notification.once('failed', (_event, error) => {
+    traceAttention(`toast failed: ${error}`)
     release()
     bounceDockIfBackground()
   })
   notification.once('click', () => {
-    const window = BrowserWindow.getAllWindows()[0]
-    if (window && !window.isDestroyed()) {
-      window.show()
-      window.focus()
-    }
+    focusTerminalFromNotification(terminalId)
   })
   notification.show()
 }
 
 function applyAgentNotify(terminalId: string): void {
+  if (process.env.AGENTDECK_TRACE_ATTENTION) {
+    traceAttention(`${terminalId.slice(0, 8)} notify windowFocused=${isWindowFocused()} focusedTerminal=${focusedTerminalId === terminalId}`)
+  }
   const current = attentionByTerminal.get(terminalId) ?? createAttentionContext()
   const looking = focusedTerminalId === terminalId && isWindowFocused()
   const { context: next, ring } = applyCliNotify(current, {
@@ -242,9 +298,13 @@ function updateAttentionState(
 ): void {
   const previous = attentionByTerminal.get(terminalId)
   attentionByTerminal.set(terminalId, next)
+  if (process.env.AGENTDECK_TRACE_ATTENTION && previous?.state !== next.state) {
+    traceAttention(`${terminalId.slice(0, 8)} ${previous?.state} -> ${next.state} engaged=${next.hasUserEngaged} notified=${next.responseNotified}`)
+  }
 
   if (!previous || previous.state !== next.state) {
     emitAttentionChanged({ terminalId, state: next.state })
+    updateDockBadge()
 
     if (next.state === 'needsAttention' && options.notify !== false) {
       maybeNotifyAttention(terminalId)
@@ -293,6 +353,9 @@ function sendTerminalData(terminalId: string, data: string): void {
 }
 
 function handleAttentionEvent(terminalId: string, event: AttentionEvent): void {
+  if (process.env.AGENTDECK_TRACE_ATTENTION && event !== 'output' && event !== 'activity') {
+    traceAttention(`${terminalId.slice(0, 8)} event=${event} profile=${terminalProfiles.get(terminalId)}`)
+  }
   // Kullanıcı terminale baktığında/yazdığında "bildirildi" işaretini temizle —
   // sonraki gerçek dikkat olayında yeniden bildirilebilsin.
   if (event === 'focus' || event === 'userInput') {
@@ -336,12 +399,27 @@ function ensurePtyCallbacks(): void {
     } else if (kind === 'activity') {
       handleAttentionEvent(terminalId, 'activity')
     }
+
+    if (isAgentTerminal(terminalId)) {
+      const { spinning, completed } = advanceTitleSpinner(
+        titleSpinning.get(terminalId) ?? false,
+        data
+      )
+      titleSpinning.set(terminalId, spinning)
+      const current = attentionByTerminal.get(terminalId)
+      if (completed && current && shouldNotifyTitleComplete(current)) {
+        applyAgentNotify(terminalId)
+      }
+    }
   })
 
   ptyManager.onExit((terminalId, exitCode, signal) => {
     attentionByTerminal.delete(terminalId)
     terminalProfiles.delete(terminalId)
+    terminalLabels.delete(terminalId)
+    titleSpinning.delete(terminalId)
     notifiedTerminals.delete(terminalId)
+    updateDockBadge()
     lastCompletionSoundAt.delete(terminalId)
     if (focusedTerminalId === terminalId) {
       focusedTerminalId = null
@@ -363,23 +441,17 @@ function startAttentionPolling(): void {
     return
   }
 
-  // Yalnızca ajan terminallerini yokla: ajan yanıtı sustuğunda koşullu needsAttention.
+  // Yalnızca ajan terminallerini yokla: çıktı sustuğunda busy → idle.
+  // Sessizlik bildirim üretmez; ding BEL / onay kartı / idle chrome ile gelir.
   attentionTimer = setInterval(() => {
     const now = Date.now()
     for (const [terminalId, context] of attentionByTerminal) {
       if (!isAgentTerminal(terminalId)) {
         continue
       }
-      const suppressNotify = focusedTerminalId === terminalId && isWindowFocused()
-      const next = evaluateAttentionTimeout(context, now, {}, { suppressNotify })
+      const next = evaluateAttentionTimeout(context, now)
       if (next.state !== context.state) {
-        const shouldRing =
-          isFocusedCompletion(context, next) ||
-          (next.state === 'needsAttention' && context.state !== 'needsAttention')
         updateAttentionState(terminalId, next)
-        if (shouldRing) {
-          playCompletionSound(terminalId)
-        }
       } else {
         attentionByTerminal.set(terminalId, next)
       }
@@ -410,6 +482,10 @@ function spawnTerminalFromRequest(request: CreateTerminalRequest): void {
   ptyManager.spawnTerminal(request.id, spec)
   attentionByTerminal.set(request.id, createAttentionContext())
   terminalProfiles.set(request.id, request.profile)
+  terminalLabels.set(request.id, {
+    label: request.label,
+    projectName: request.projectName
+  })
 }
 
 export function registerIpcHandlers(): void {
@@ -494,7 +570,10 @@ export function registerIpcHandlers(): void {
     } finally {
       attentionByTerminal.delete(request.terminalId)
       terminalProfiles.delete(request.terminalId)
+      terminalLabels.delete(request.terminalId)
+      titleSpinning.delete(request.terminalId)
       notifiedTerminals.delete(request.terminalId)
+      updateDockBadge()
       if (focusedTerminalId === request.terminalId) {
         focusedTerminalId = null
       }
