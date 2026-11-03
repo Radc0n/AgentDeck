@@ -46,6 +46,7 @@ import {
   validateCreateTerminalRequest,
   validateProjectPath,
   validateTerminalIdRequest,
+  validateTerminalRenameRequest,
   validateTerminalResizeRequest,
   validateTerminalWriteRequest,
   validateWorkspace
@@ -584,6 +585,15 @@ export function registerIpcHandlers(): void {
     } catch (error) {
       throw new Error(toErrorMessage(error, 'Terminal boyutu değiştirilemedi.'))
     }
+  })
+
+  secureHandle(IPC_CHANNELS.TERMINAL_RENAME, (_event, rawRequest: unknown): void => {
+    const request = validateTerminalRenameRequest(rawRequest)
+    const current = terminalLabels.get(request.terminalId)
+    if (!current && !ptyManager.hasTerminal(request.terminalId)) {
+      return
+    }
+    terminalLabels.set(request.terminalId, { ...current, label: request.label })
   })
 
   secureHandle(IPC_CHANNELS.TERMINAL_KILL, (_event, rawRequest: unknown): void => {

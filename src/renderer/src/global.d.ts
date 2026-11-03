@@ -83,6 +83,11 @@ export interface TerminalIdRequest {
   terminalId: string
 }
 
+export interface TerminalRenameRequest {
+  terminalId: string
+  label: string
+}
+
 export interface TerminalDataEvent {
   terminalId: string
   data: string
@@ -137,6 +142,7 @@ export interface AgentDeckBridge {
   writeTerminal: (request: TerminalWriteRequest) => Promise<void>
   resizeTerminal: (request: TerminalResizeRequest) => Promise<void>
   killTerminal: (request: TerminalIdRequest) => Promise<void>
+  renameTerminal: (request: TerminalRenameRequest) => Promise<void>
   attachTerminal: (request: TerminalIdRequest) => Promise<{ data: string; reattach: boolean }>
   detachTerminal: (request: TerminalIdRequest) => Promise<void>
   reportTerminalFocus: (request: TerminalIdRequest) => Promise<void>

@@ -11,6 +11,7 @@ import {
   type TerminalDataEvent,
   type TerminalExitEvent,
   type TerminalIdRequest,
+  type TerminalRenameRequest,
   type TerminalResizeRequest,
   type TerminalSpawnErrorEvent,
   type TerminalWriteRequest,
@@ -30,6 +31,9 @@ const agentdeck: AgentDeckAPI = {
 
   killTerminal: (request: TerminalIdRequest): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_KILL, request),
+
+  renameTerminal: (request: TerminalRenameRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_RENAME, request),
 
   attachTerminal: (request: TerminalIdRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_ATTACH, request),

@@ -4,6 +4,7 @@ import type {
   ClipboardWriteRequest,
   CreateTerminalRequest,
   TerminalIdRequest,
+  TerminalRenameRequest,
   TerminalResizeRequest,
   TerminalWriteRequest
 } from '../shared/ipc'
@@ -117,6 +118,15 @@ export function validateCreateTerminalRequest(value: unknown): CreateTerminalReq
 export function validateTerminalIdRequest(value: unknown): TerminalIdRequest {
   const request = asRecord(value, 'Terminal isteği')
   return { terminalId: asTerminalId(request.terminalId) }
+}
+
+export function validateTerminalRenameRequest(value: unknown): TerminalRenameRequest {
+  const request = asRecord(value, 'Terminal yeniden adlandırma isteği')
+  const label = asBoundedString(request.label, 'Terminal adı', MAX_LABEL_LENGTH).trim()
+  if (label.length === 0) {
+    throw new Error('Terminal adı geçersiz.')
+  }
+  return { terminalId: asTerminalId(request.terminalId), label }
 }
 
 export function validateTerminalWriteRequest(value: unknown): TerminalWriteRequest {

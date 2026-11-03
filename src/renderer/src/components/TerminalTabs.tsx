@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { Terminal, TerminalProfile } from '../global'
 import { PROFILE_OPTIONS, useAddTerminal } from '../hooks/useAddTerminal'
 import { useWorkspaceStore } from '../store/workspace'
@@ -15,6 +15,101 @@ const PROFILE_LABELS: Record<TerminalProfile, string> = {
 }
 
 const DRAG_THRESHOLD_PX = 6
+const MENU_VIEWPORT_PADDING_PX = 8
+
+interface TabContextMenuState {
+  terminalId: string
+  x: number
+  y: number
+}
+
+interface TerminalTabContextMenuProps {
+  terminalName: string
+  x: number
+  y: number
+  onRename: () => void
+  onCloseTab: () => void
+  onDismiss: () => void
+}
+
+function TerminalTabContextMenu({
+  terminalName,
+  x,
+  y,
+  onRename,
+  onCloseTab,
+  onDismiss
+}: TerminalTabContextMenuProps): React.JSX.Element {
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent): void => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        onDismiss()
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        onDismiss()
+      }
+    }
+
+    window.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('blur', onDismiss)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('blur', onDismiss)
+    }
+  }, [onDismiss])
+
+  useEffect(() => {
+    const menu = menuRef.current
+    if (!menu) {
+      return
+    }
+    const rect = menu.getBoundingClientRect()
+    const maxLeft = window.innerWidth - rect.width - MENU_VIEWPORT_PADDING_PX
+    const maxTop = window.innerHeight - rect.height - MENU_VIEWPORT_PADDING_PX
+    menu.style.left = `${Math.max(MENU_VIEWPORT_PADDING_PX, Math.min(x, maxLeft))}px`
+    menu.style.top = `${Math.max(MENU_VIEWPORT_PADDING_PX, Math.min(y, maxTop))}px`
+  }, [x, y])
+
+  return (
+    <div
+      ref={menuRef}
+      className="project-context-menu"
+      role="menu"
+      aria-label={`${terminalName} sekme menüsü`}
+      style={{ left: x, top: y }}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className="project-context-menu__item"
+        onClick={() => {
+          onDismiss()
+          onRename()
+        }}
+      >
+        Yeniden adlandır
+      </button>
+      <div className="project-context-menu__separator" role="separator" />
+      <button
+        type="button"
+        role="menuitem"
+        className="project-context-menu__item project-context-menu__item--danger"
+        onClick={() => {
+          onDismiss()
+          onCloseTab()
+        }}
+      >
+        Sekmeyi kapat
+      </button>
+    </div>
+  )
+}
 
 interface TerminalTabsProps {
   projectId: string
@@ -46,6 +141,7 @@ export function TerminalTabs({
 }: TerminalTabsProps): React.JSX.Element {
   const attentionByTerminalId = useWorkspaceStore((state) => state.attentionByTerminalId)
   const reorderTerminals = useWorkspaceStore((state) => state.reorderTerminals)
+  const renameTerminal = useWorkspaceStore((state) => state.renameTerminal)
   const { canAdd, isAdding, addTerminalWithProfile } = useAddTerminal()
   const [menuOpen, setMenuOpen] = useState(false)
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -53,6 +149,12 @@ export function TerminalTabs({
   const addRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<(HTMLDivElement | null)[]>([])
   const dragStartRef = useRef<{ id: string; startX: number; didDrag: boolean } | null>(null)
+  const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const renameInputRef = useRef<HTMLInputElement>(null)
+  // Enter/Escape sonrası input unmount olurken gelen blur ikinci kez commit etmesin
+  const pendingRenameIdRef = useRef<string | null>(null)
 
   const sorted = [...terminals].sort((a, b) => a.order - b.order)
 
@@ -70,6 +172,59 @@ export function TerminalTabs({
     window.addEventListener('pointerdown', handlePointerDown)
     return () => window.removeEventListener('pointerdown', handlePointerDown)
   }, [menuOpen])
+
+  useEffect(() => {
+    if (renamingId && renameInputRef.current) {
+      renameInputRef.current.focus()
+      renameInputRef.current.select()
+    }
+  }, [renamingId])
+
+  // Sekme listeden düşerse (kapatıldı / proje değişti) düzenleme ve menü kapansın
+  useEffect(() => {
+    if (renamingId && !terminals.some((terminal) => terminal.id === renamingId)) {
+      pendingRenameIdRef.current = null
+      setRenamingId(null)
+    }
+    if (contextMenu && !terminals.some((terminal) => terminal.id === contextMenu.terminalId)) {
+      setContextMenu(null)
+    }
+  }, [terminals, renamingId, contextMenu])
+
+  const dismissContextMenu = useCallback(() => setContextMenu(null), [])
+
+  const startRename = (terminal: Terminal): void => {
+    setContextMenu(null)
+    setMenuOpen(false)
+    setRenameDraft(terminal.name)
+    setRenamingId(terminal.id)
+    pendingRenameIdRef.current = terminal.id
+  }
+
+  const cancelRename = (): void => {
+    pendingRenameIdRef.current = null
+    setRenamingId(null)
+  }
+
+  const commitRename = (): void => {
+    const terminalId = pendingRenameIdRef.current
+    if (!terminalId) {
+      return
+    }
+    pendingRenameIdRef.current = null
+    setRenamingId(null)
+
+    const name = renameDraft.trim()
+    const current = terminals.find((terminal) => terminal.id === terminalId)
+    if (!current || !name || name === current.name || !projectId) {
+      return
+    }
+
+    renameTerminal(projectId, terminalId, name)
+    void window.agentdeck
+      .renameTerminal({ terminalId, label: name })
+      .catch((error) => console.error('Terminal adı güncellenemedi:', error))
+  }
 
   const resetDrag = (): void => {
     dragStartRef.current = null
@@ -96,8 +251,8 @@ export function TerminalTabs({
     if (event.button !== 0) {
       return
     }
-    // Kapat düğmesi drag başlatmasın
-    if ((event.target as HTMLElement).closest('.terminal-tabs__close')) {
+    // Kapat düğmesi ve ad düzenleme kutusu drag başlatmasın
+    if ((event.target as HTMLElement).closest('.terminal-tabs__close, .terminal-tabs__rename-input')) {
       return
     }
 
@@ -166,6 +321,7 @@ export function TerminalTabs({
           const attention = attentionByTerminalId[terminal.id] ?? 'idle'
           const needsAttention = attention === 'needsAttention'
           const isItemDragging = draggingId === terminal.id
+          const isRenaming = renamingId === terminal.id
           const tabClass = [
             'terminal-tabs__tab',
             isActive ? 'terminal-tabs__tab--active' : '',
@@ -193,27 +349,79 @@ export function TerminalTabs({
                 onPointerMove={handlePointerMove}
                 onPointerUp={(event) => handlePointerUp(event, terminal.id)}
                 onPointerCancel={handlePointerCancel}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  if (isRenaming) {
+                    return
+                  }
+                  setMenuOpen(false)
+                  setContextMenu({ terminalId: terminal.id, x: event.clientX, y: event.clientY })
+                }}
+                onDoubleClick={(event) => {
+                  if ((event.target as HTMLElement).closest('.terminal-tabs__close')) {
+                    return
+                  }
+                  if (!isRenaming) {
+                    startRename(terminal)
+                  }
+                }}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  id={`terminal-tab-${terminal.id}`}
-                  aria-selected={isActive}
-                  aria-controls={`terminal-panel-${terminal.id}`}
-                  tabIndex={isActive ? 0 : -1}
-                  className={tabClass}
-                  title={terminal.name}
-                >
-                  <span
-                    className={`terminal-tabs__profile terminal-tabs__profile--${terminal.profile}`}
+                {isRenaming ? (
+                  <div
+                    role="tab"
+                    id={`terminal-tab-${terminal.id}`}
+                    aria-selected={isActive}
+                    aria-controls={`terminal-panel-${terminal.id}`}
+                    className={`${tabClass} terminal-tabs__tab--renaming`}
                   >
-                    {PROFILE_LABELS[terminal.profile]}
-                  </span>
-                  <span className="terminal-tabs__name">{terminal.name}</span>
-                  {needsAttention ? (
-                    <span className="terminal-tabs__dot" aria-label="Dikkat gerekli" />
-                  ) : null}
-                </button>
+                    <span
+                      className={`terminal-tabs__profile terminal-tabs__profile--${terminal.profile}`}
+                    >
+                      {PROFILE_LABELS[terminal.profile]}
+                    </span>
+                    <input
+                      ref={renameInputRef}
+                      className="terminal-tabs__rename-input"
+                      value={renameDraft}
+                      maxLength={80}
+                      aria-label="Sekme adı"
+                      spellCheck={false}
+                      onChange={(event) => setRenameDraft(event.target.value)}
+                      onBlur={commitRename}
+                      onKeyDown={(event) => {
+                        event.stopPropagation()
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          commitRename()
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault()
+                          cancelRename()
+                        }
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`terminal-tab-${terminal.id}`}
+                    aria-selected={isActive}
+                    aria-controls={`terminal-panel-${terminal.id}`}
+                    tabIndex={isActive ? 0 : -1}
+                    className={tabClass}
+                    title={`${terminal.name} — yeniden adlandırmak için çift tıkla veya sağ tıkla`}
+                  >
+                    <span
+                      className={`terminal-tabs__profile terminal-tabs__profile--${terminal.profile}`}
+                    >
+                      {PROFILE_LABELS[terminal.profile]}
+                    </span>
+                    <span className="terminal-tabs__name">{terminal.name}</span>
+                    {needsAttention ? (
+                      <span className="terminal-tabs__dot" aria-label="Dikkat gerekli" />
+                    ) : null}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="terminal-tabs__close"
@@ -288,6 +496,25 @@ export function TerminalTabs({
       <span className="terminal-tabs__meta" aria-hidden="true">
         {projectId ? `${sorted.length} oturum` : null}
       </span>
+
+      {contextMenu
+        ? (() => {
+            const target = sorted.find((terminal) => terminal.id === contextMenu.terminalId)
+            if (!target) {
+              return null
+            }
+            return (
+              <TerminalTabContextMenu
+                terminalName={target.name}
+                x={contextMenu.x}
+                y={contextMenu.y}
+                onDismiss={dismissContextMenu}
+                onRename={() => startRename(target)}
+                onCloseTab={() => onClose(target.id)}
+              />
+            )
+          })()
+        : null}
     </div>
   )
 }

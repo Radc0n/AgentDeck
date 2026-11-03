@@ -96,6 +96,8 @@ export interface WorkspaceStoreState {
   reorderMainProjects: (fromMainIndex: number, toMainSlot: number) => void
   addTerminal: (projectId: string, terminal: Terminal) => void
   removeTerminal: (projectId: string, terminalId: string) => void
+  /** Sekme adını değiştirir; boş ad yok sayılır */
+  renameTerminal: (projectId: string, terminalId: string, name: string) => void
   /** Proje içi terminal sekmelerini soldan sağa yeniden sıralar; order alanlarını 0..n yazar */
   reorderTerminals: (projectId: string, fromIndex: number, toSlot: number) => void
   setActiveTerminal: (projectId: string, terminalId: string) => void
@@ -405,6 +407,38 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
       const projects = state.projects.map((item) =>
         item.id === projectId ? { ...item, terminals: reindexed } : item
+      )
+      schedulePersist(
+        projects,
+        state.activeProjectId,
+        state.globalNotebooks,
+        state.isNotesPanelOpen
+      )
+      return { projects }
+    })
+  },
+
+  renameTerminal: (projectId, terminalId, name) => {
+    const trimmed = name.trim()
+    if (!trimmed) {
+      return
+    }
+    set((state) => {
+      const project = state.projects.find((item) => item.id === projectId)
+      const terminal = project?.terminals.find((item) => item.id === terminalId)
+      if (!project || !terminal || terminal.name === trimmed) {
+        return state
+      }
+
+      const projects = state.projects.map((item) =>
+        item.id === projectId
+          ? {
+              ...item,
+              terminals: item.terminals.map((entry) =>
+                entry.id === terminalId ? { ...entry, name: trimmed } : entry
+              )
+            }
+          : item
       )
       schedulePersist(
         projects,

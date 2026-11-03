@@ -95,6 +95,29 @@ describe('workspace store Diğer rafı', () => {
 })
 
 describe('workspace store terminal sırası', () => {
+  it('renameTerminal sekme adını kırpıp değiştirir, boş adı yok sayar', () => {
+    useWorkspaceStore.setState({
+      projects: [
+        {
+          ...makeProject('p1'),
+          terminals: [
+            { id: 't0', name: 'Claude 1', profile: 'claude', cwd: 'C:\\p1', order: 0 },
+            { id: 't1', name: 'Claude 2', profile: 'claude', cwd: 'C:\\p1', order: 1 }
+          ]
+        }
+      ],
+      activeProjectId: 'p1'
+    })
+
+    useWorkspaceStore.getState().renameTerminal('p1', 't1', '  Backend  ')
+    useWorkspaceStore.getState().renameTerminal('p1', 't0', '   ')
+
+    const names = useWorkspaceStore
+      .getState()
+      .projects[0].terminals.map((terminal) => terminal.name)
+    expect(names).toEqual(['Claude 1', 'Backend'])
+  })
+
   it('reorderTerminals sekmeleri yeniden sıralar ve order yazar', () => {
     useWorkspaceStore.setState({
       projects: [

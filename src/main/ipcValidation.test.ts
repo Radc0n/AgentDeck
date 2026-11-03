@@ -3,6 +3,7 @@ import {
   validateAttentionDismissRequest,
   validateClipboardWriteRequest,
   validateCreateTerminalRequest,
+  validateTerminalRenameRequest,
   validateTerminalResizeRequest,
   validateTerminalWriteRequest,
   validateWorkspace
@@ -20,6 +21,19 @@ describe('IPC validation', () => {
     expect(() =>
       validateTerminalWriteRequest({ terminalId: '../term', data: 'hello' })
     ).toThrow('Terminal kimliği geçersiz.')
+  })
+
+  it('terminal yeniden adlandırmada adı kırpar, boş adı reddeder', () => {
+    expect(validateTerminalRenameRequest({ terminalId: 'term-1', label: '  Backend  ' })).toEqual({
+      terminalId: 'term-1',
+      label: 'Backend'
+    })
+    expect(() => validateTerminalRenameRequest({ terminalId: 'term-1', label: '   ' })).toThrow(
+      'Terminal adı geçersiz.'
+    )
+    expect(() =>
+      validateTerminalRenameRequest({ terminalId: 'term-1', label: 'x'.repeat(201) })
+    ).toThrow('Terminal adı geçersiz.')
   })
 
   it('aşırı terminal boyutunu reddeder', () => {

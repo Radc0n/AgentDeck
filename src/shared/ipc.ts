@@ -7,6 +7,7 @@ export const IPC_CHANNELS = {
   TERMINAL_WRITE: 'agentdeck:terminal:write',
   TERMINAL_RESIZE: 'agentdeck:terminal:resize',
   TERMINAL_KILL: 'agentdeck:terminal:kill',
+  TERMINAL_RENAME: 'agentdeck:terminal:rename',
   TERMINAL_REPORT_FOCUS: 'agentdeck:terminal:reportFocus',
   TERMINAL_REPORT_BLUR: 'agentdeck:terminal:reportBlur',
   TERMINAL_REPORT_USER_INPUT: 'agentdeck:terminal:reportUserInput',
@@ -60,6 +61,12 @@ export interface TerminalResizeRequest {
 
 export interface TerminalIdRequest {
   terminalId: string
+}
+
+export interface TerminalRenameRequest {
+  terminalId: string
+  /** Sekmenin yeni adı; bildirimlerde de bu ad gösterilir. */
+  label: string
 }
 
 export interface TerminalDataEvent {
@@ -121,6 +128,7 @@ export interface AgentDeckAPI {
   writeTerminal: (request: TerminalWriteRequest) => Promise<void>
   resizeTerminal: (request: TerminalResizeRequest) => Promise<void>
   killTerminal: (request: TerminalIdRequest) => Promise<void>
+  renameTerminal: (request: TerminalRenameRequest) => Promise<void>
   attachTerminal: (request: TerminalIdRequest) => Promise<TerminalAttachResult>
   detachTerminal: (request: TerminalIdRequest) => Promise<void>
   reportTerminalFocus: (request: TerminalIdRequest) => Promise<void>
