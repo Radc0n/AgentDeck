@@ -56,10 +56,14 @@ export function windowsAttentionSoundSpawn(
 }
 
 const MAC_NOTIFY_SOUNDS = [
+  '/System/Library/Sounds/Hero.aiff',
   '/System/Library/Sounds/Glass.aiff',
   '/System/Library/Sounds/Ping.aiff',
   '/System/Library/Sounds/Tink.aiff'
 ] as const
+
+/** afplay -v: 1 normal; Hero 3'te arka plan sesinin içinden de duyuluyor, 4 cızırdıyor. */
+export const MAC_NOTIFY_VOLUME = 3
 
 export function resolveMacNotifySound(
   exists: (path: string) => boolean = existsSync
@@ -77,7 +81,7 @@ export function macAttentionSoundSpawn(
 ): { file: string; args: string[] } {
   const sound = resolveMacNotifySound(exists)
   if (sound) {
-    return { file: '/usr/bin/afplay', args: [sound] }
+    return { file: '/usr/bin/afplay', args: ['-v', String(MAC_NOTIFY_VOLUME), sound] }
   }
   return { file: '/usr/bin/osascript', args: ['-e', 'beep'] }
 }
@@ -85,8 +89,8 @@ export function macAttentionSoundSpawn(
 export function unixAttentionSoundHookCommand(
   exists: (path: string) => boolean = existsSync
 ): string {
-  const sound = resolveMacNotifySound(exists) ?? '/System/Library/Sounds/Glass.aiff'
-  return `if [ "$AGENTDECK" = "1" ]; then exit 0; fi; /usr/bin/afplay ${sound}`
+  const sound = resolveMacNotifySound(exists) ?? '/System/Library/Sounds/Hero.aiff'
+  return `if [ "$AGENTDECK" = "1" ]; then exit 0; fi; /usr/bin/afplay -v ${MAC_NOTIFY_VOLUME} ${sound}`
 }
 
 function attentionSoundSpawn(

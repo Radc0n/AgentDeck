@@ -206,16 +206,20 @@ bu platformlarda tamamlanma yolunda kullanılmaz.
 
 AIFF adayları sırayla:
 
-1. `/System/Library/Sounds/Glass.aiff`
-2. `/System/Library/Sounds/Ping.aiff`
-3. `/System/Library/Sounds/Tink.aiff`
+1. `/System/Library/Sounds/Hero.aiff`
+2. `/System/Library/Sounds/Glass.aiff`
+3. `/System/Library/Sounds/Ping.aiff`
+4. `/System/Library/Sounds/Tink.aiff`
+
+`afplay -v 3` (`MAC_NOTIFY_VOLUME`) ile çalınır. Glass yumuşak ve yüksek frekanslı
+olduğu için arka planda kayboluyordu; Hero 3'te net, 4'te cızırdıyor.
 
 Hiçbiri yoksa `osascript -e beep`. Spawn hatası yutulur; uygulama düşmez.
 
 Grok kancası (AgentDeck dışı):
 
 ```bash
-/bin/bash -c 'if [ "$AGENTDECK" = "1" ]; then exit 0; fi; /usr/bin/afplay /System/Library/Sounds/Glass.aiff'
+/bin/bash -c 'if [ "$AGENTDECK" = "1" ]; then exit 0; fi; /usr/bin/afplay -v 3 /System/Library/Sounds/Hero.aiff'
 ```
 
 Windows kancası (`$env:AGENTDECK`) macOS’ta yeniden yazılır; tersi de geçerli.

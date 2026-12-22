@@ -72,9 +72,9 @@ describe('resolveMacNotifySound', () => {
 
 describe('macAttentionSoundSpawn', () => {
   it('afplay ile sistem sesini çalar, AgentDeck.app değil', () => {
-    const spec = macAttentionSoundSpawn((path) => path.endsWith('Glass.aiff'))
+    const spec = macAttentionSoundSpawn(() => true)
     expect(spec.file).toBe('/usr/bin/afplay')
-    expect(spec.args).toEqual(['/System/Library/Sounds/Glass.aiff'])
+    expect(spec.args).toEqual(['-v', '3', '/System/Library/Sounds/Hero.aiff'])
     expect(spec.file).not.toMatch(/AgentDeck/i)
   })
 
