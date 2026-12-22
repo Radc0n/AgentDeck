@@ -12,6 +12,21 @@ function directory(path: string): string[] {
 function signature(path: string): string | null {
   try { const s = statSync(path); return s.isFile() ? `${s.mtimeMs}:${s.size}` : null } catch { return null }
 }
+function directorySignature(path: string): string | null {
+  try {
+    const entries = readdirSync(path).sort().map(name => {
+      try {
+        const stat = statSync(join(path, name))
+        return [name, stat.mtimeMs, stat.size]
+      } catch {
+        return [name, null, null]
+      }
+    })
+    return JSON.stringify(entries)
+  } catch {
+    return null
+  }
+}
 function validRegistry(value: any, name: string): value is TmRegistryEntry {
   return value && typeof value.run_id === 'string' && value.run_id.length <= 64 && TM_RUN_PATTERN.test(value.run_id) && name === `${value.run_id}.json` && typeof value.repo === 'string' && isAbsolute(value.repo) && typeof value.run_dir === 'string' && isAbsolute(value.run_dir) && typeof value.claude_config_dir === 'string' && isAbsolute(value.claude_config_dir) && Number.isFinite(Date.parse(value.started_at))
 }
@@ -51,6 +66,7 @@ function boardFile(value: any): TmBoardFile | null {
 export class TmBoardWatcher {
   private registryDir: string
   private watchers = new Map<string, FSWatcher>()
+  private directorySignatures = new Map<string, string | null>()
   private registryFiles = new Map<string, CachedFile>()
   private registryEntries = new Map<string, { signature: string; entry: TmRegistryEntry }>()
   private runs = new Map<string, RunFiles>()
@@ -62,6 +78,7 @@ export class TmBoardWatcher {
   private actions = new Map<string, TmLastAction>()
   private statuses = new Map<string, TmAgentStatusLine>()
   private debounce: ReturnType<typeof setTimeout> | undefined
+  private scanTimer: ReturnType<typeof setInterval> | undefined
   private timer: ReturnType<typeof setInterval> | undefined
   private snapshot: TmRunsSnapshot = { runs: [], generatedAt: new Date().toISOString() }
   private serialized = ''
@@ -71,6 +88,7 @@ export class TmBoardWatcher {
     if (!this.stopped) return
     this.stopped = false
     this.refresh()
+    this.scanTimer = setInterval(() => this.scanDirectories(), 2000)
     this.timer = setInterval(() => {
       if (!this.watchers.has(this.registryDir)) this.registryDirty = true
       // Stale runs have no watcher; rescan their metadata so new activity can revive them.
@@ -83,6 +101,7 @@ export class TmBoardWatcher {
   stop(): void {
     this.stopped = true
     clearInterval(this.timer)
+    clearInterval(this.scanTimer)
     clearTimeout(this.debounce)
     for (const watcher of this.watchers.values()) watcher.close()
     this.watchers.clear()
@@ -93,6 +112,27 @@ export class TmBoardWatcher {
     for (const path of this.runs.keys()) this.dirty.add(path)
     this.refresh()
     return this.snapshot.runs.find(run => run.runId === runId)
+  }
+  private scanDirectories(): void {
+    if (this.stopped) return
+    const paths = new Set([
+      this.registryDir,
+      ...this.snapshot.runs.filter(run => run.state === 'active').map(run => run.registry.run_dir)
+    ])
+    let changed = false
+    for (const path of paths) {
+      const next = directorySignature(path)
+      if (this.directorySignatures.has(path) && this.directorySignatures.get(path) !== next) {
+        if (path === this.registryDir) this.registryDirty = true
+        else this.dirty.add(path)
+        changed = true
+      }
+      this.directorySignatures.set(path, next)
+    }
+    for (const path of this.directorySignatures.keys()) {
+      if (!paths.has(path)) this.directorySignatures.delete(path)
+    }
+    if (changed) this.schedule()
   }
   private schedule(): void {
     clearTimeout(this.debounce)
@@ -119,6 +159,7 @@ export class TmBoardWatcher {
   private loadRun(path: string): RunFiles {
     const previous = this.runs.get(path)
     if (previous && !this.dirty.has(path)) return previous
+    this.directorySignatures.set(path, directorySignature(path))
     for (const source of this.tailCache.keys()) if (source.startsWith(path + '/')) this.sourceDirty.add(source)
     const files = previous?.files ?? new Map<string, CachedFile>()
     const names = directory(path)
@@ -183,6 +224,7 @@ export class TmBoardWatcher {
     if (this.stopped) return
     this.ensureWatch(this.registryDir, () => { this.registryDirty = true; for (const path of this.runs.keys()) this.dirty.add(path) })
     if (this.registryDirty) {
+      this.directorySignatures.set(this.registryDir, directorySignature(this.registryDir))
       const names = directory(this.registryDir).filter(n => n.endsWith('.json'))
       for (const name of names) this.cachedRead(join(this.registryDir, name), this.registryFiles, name)
       for (const name of this.registryFiles.keys()) if (!names.includes(name)) this.registryFiles.delete(name)

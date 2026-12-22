@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readSync, realpathSync, statSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { TmBoardWatcher } from './tmBoardWatcher'
@@ -13,6 +13,10 @@ vi.mock('fs', async importOriginal => {
   const actual = await importOriginal<typeof import('fs')>()
   return {
     ...actual,
+    readFileSync: vi.fn(actual.readFileSync),
+    readdirSync: vi.fn(actual.readdirSync),
+    readSync: vi.fn(actual.readSync),
+    statSync: vi.fn(actual.statSync),
     watch: vi.fn((path: string, listener: (event: string) => void) => {
       const handle = { listener, close: vi.fn(), on: vi.fn() }
       handles.set(path, handle)
@@ -46,6 +50,63 @@ function fixture(): { runDir: string; registryDir: string; changed: ReturnType<t
   return { runDir, registryDir, changed }
 }
 describe('terminal manager watcher lifecycle', () => {
+  it('finds changed status files with silent watchers after a safety scan and debounce', () => {
+    const f = fixture()
+    f.changed.mockClear()
+    writeFileSync(join(f.runDir, 'worker.status'), 'worker\tSUCCESS\tDONE\t-\t100\t10\t-\tSynthetic\tbackend=codex:test\tturn=1\n')
+    vi.advanceTimersByTime(1999)
+    expect(f.changed).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(f.changed).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(499)
+    expect(f.changed).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(f.changed).toHaveBeenCalledOnce()
+    expect(watcher!.getSnapshot().runs[0].agents[0].state).toBe('done')
+  })
+  it('finds registry updates and removals even when its watcher stays silent', () => {
+    const f = fixture()
+    const path = join(f.registryDir, 'demo-20261221.json')
+    const entry = JSON.parse(readFileSync(path, 'utf8'))
+    writeFileSync(path, JSON.stringify({ ...entry, title: 'Updated synthetic title' }))
+    vi.advanceTimersByTime(2500)
+    expect(watcher!.getSnapshot().runs[0].registry.title).toBe('Updated synthetic title')
+    rmSync(path)
+    vi.advanceTimersByTime(2000)
+    expect(watcher!.getSnapshot().runs).toEqual([])
+  })
+  it('only scans metadata when unchanged and clears the safety timer on stop', () => {
+    const f = fixture()
+    vi.clearAllMocks()
+    vi.advanceTimersByTime(4000)
+    expect(readdirSync).toHaveBeenCalledTimes(4)
+    expect(statSync).toHaveBeenCalled()
+    expect(readFileSync).not.toHaveBeenCalled()
+    expect(readSync).not.toHaveBeenCalled()
+    expect(f.changed).not.toHaveBeenCalled()
+    watcher!.stop()
+    vi.clearAllMocks()
+    vi.advanceTimersByTime(10_000)
+    expect(readdirSync).not.toHaveBeenCalled()
+    expect(statSync).not.toHaveBeenCalled()
+    expect(readFileSync).not.toHaveBeenCalled()
+    expect(readSync).not.toHaveBeenCalled()
+    expect(f.changed).not.toHaveBeenCalled()
+  })
+  it('does not scan finished runs', () => {
+    const f = fixture()
+    writeFileSync(join(f.runDir, 'summary.json'), JSON.stringify({ ended_at: new Date().toISOString(), gate: 'pass' }))
+    handles.get(f.runDir)!.listener('change')
+    vi.advanceTimersByTime(500)
+    expect(watcher!.getSnapshot().runs[0].state).toBe('finished')
+    vi.clearAllMocks()
+    vi.advanceTimersByTime(4000)
+    expect(readdirSync).toHaveBeenCalledTimes(2)
+    expect(readdirSync).toHaveBeenCalledWith(f.registryDir)
+    expect(readdirSync).not.toHaveBeenCalledWith(f.runDir)
+    expect(readFileSync).not.toHaveBeenCalled()
+    expect(f.changed).not.toHaveBeenCalled()
+  })
   it('revives stale runs from new status and turn files on the next five-second tick', () => {
     const f = fixture()
     expect(watcher!.getSnapshot().runs[0].state).toBe('active')

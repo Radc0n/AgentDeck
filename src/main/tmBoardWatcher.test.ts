@@ -123,10 +123,13 @@ describe('terminal manager snapshot reader', () => {
     f.watcher.start()
     f.changed.mockClear()
     f.write('worker.status', status(1))
-    await vi.waitFor(() => expect(f.changed).toHaveBeenCalledTimes(1), { timeout: 2000 })
+    await vi.waitFor(() => expect(f.changed).toHaveBeenCalledTimes(1), {
+      timeout: 5000,
+      interval: 25
+    })
     expect(f.watcher.getSnapshot().runs[0].agents[0].state).toBe('done')
-  })
-  it('creates nothing when the registry is absent and discovers it after 5 seconds', () => {
+  }, 10_000)
+  it('creates nothing when the registry is absent and discovers it through the safety scan', () => {
     vi.useFakeTimers()
     const root = mkdtempSync(join(tmpdir(), 'tm-missing-')); roots.push(root)
     const registryDir = join(root, 'not-created')
@@ -136,7 +139,7 @@ describe('terminal manager snapshot reader', () => {
     expect(() => readFileSync(registryDir)).toThrow()
     mkdirSync(registryDir)
     writeFileSync(join(registryDir, 'demo-20261221.json'), JSON.stringify({ version: 1, run_id: 'demo-20261221', title: 'Synthetic', repo: root, run_dir: join(root, 'missing-run'), started_at: new Date().toISOString(), ended_at: null, claude_config_dir: root }))
-    vi.advanceTimersByTime(4999)
+    vi.advanceTimersByTime(2499)
     expect(watcher.getSnapshot().runs).toEqual([])
     vi.advanceTimersByTime(1)
     expect(watcher.getSnapshot().runs[0].state).toBe('stale')
