@@ -1,3 +1,4 @@
+import { TM_IPC_CHANNELS, type TmBoardApi, type TmRunsSnapshot } from '../shared/tmBoard'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC_CHANNELS,
@@ -136,3 +137,15 @@ const agentdeck: AgentDeckAPI = {
 }
 
 contextBridge.exposeInMainWorld('agentdeck', agentdeck)
+
+const tmBoard: TmBoardApi = {
+  getRuns: () => ipcRenderer.invoke(TM_IPC_CHANNELS.GET_RUNS),
+  openAgentTerminal: request => ipcRenderer.invoke(TM_IPC_CHANNELS.OPEN_AGENT_TERMINAL, request),
+  newRunTerminal: request => ipcRenderer.invoke(TM_IPC_CHANNELS.NEW_RUN_TERMINAL, request),
+  onRunsChanged: callback => {
+    const listener = (_event: IpcRendererEvent, snapshot: TmRunsSnapshot): void => callback(snapshot)
+    ipcRenderer.on(TM_IPC_CHANNELS.RUNS_CHANGED, listener)
+    return () => ipcRenderer.removeListener(TM_IPC_CHANNELS.RUNS_CHANGED, listener)
+  }
+}
+contextBridge.exposeInMainWorld('tmBoard', tmBoard)

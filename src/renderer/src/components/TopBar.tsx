@@ -1,6 +1,7 @@
 import agentdeckIcon from '../assets/agentdeck-icon.png'
 import { AddTerminalButton } from './AddTerminalButton'
 import { ProjectTabs } from './ProjectTabs'
+import { ViewSwitch } from './ViewSwitch'
 import { useWorkspaceStore } from '../store/workspace'
 
 export function TopBar(): React.JSX.Element {
@@ -24,7 +25,10 @@ export function TopBar(): React.JSX.Element {
       <ProjectTabs />
 
       <div className="top-bar__actions">
-        <AddTerminalButton />
+        <div className="top-bar__view">
+          <ViewSwitch />
+          <AddTerminalButton />
+        </div>
 
         <button
           type="button"

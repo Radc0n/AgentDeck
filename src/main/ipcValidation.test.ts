@@ -6,7 +6,9 @@ import {
   validateTerminalRenameRequest,
   validateTerminalResizeRequest,
   validateTerminalWriteRequest,
-  validateWorkspace
+  validateWorkspace,
+  validateTmOpenAgentTerminalRequest,
+  validateTmNewRunTerminalRequest
 } from './ipcValidation'
 
 describe('IPC validation', () => {
@@ -89,5 +91,19 @@ describe('IPC validation', () => {
       globalNotebooks: []
     }
     expect(validateWorkspace(workspace)).toBe(workspace)
+  })
+})
+
+describe('terminal manager request validation', () => {
+  it('accepts only validated ids and strips renderer command/path extras', () => {
+    expect(validateTmOpenAgentTerminalRequest({ terminalId: 'term-1', runId: 'demo-20261221', agent: 'worker', command: 'bad', cwd: '/bad' })).toEqual({ terminalId: 'term-1', runId: 'demo-20261221', agent: 'worker' })
+    expect(validateTmNewRunTerminalRequest({ terminalId: 'term-1', projectId: 'project-1', path: '/bad' })).toEqual({ terminalId: 'term-1', projectId: 'project-1' })
+  })
+  it('rejects traversal, malformed ids, overlong ids, and missing objects', () => {
+    for (const patch of [{ terminalId: '../bad' }, { runId: '../bad' }, { runId: 'a'.repeat(65) }, { agent: '../worker' }, { agent: '-worker' }]) {
+      expect(() => validateTmOpenAgentTerminalRequest({ terminalId: 'term-1', runId: 'demo-20261221', agent: 'worker', ...patch })).toThrow()
+    }
+    expect(() => validateTmOpenAgentTerminalRequest(null)).toThrow()
+    expect(() => validateTmNewRunTerminalRequest({ terminalId: 'term-1', projectId: '/tmp/path' })).toThrow()
   })
 })

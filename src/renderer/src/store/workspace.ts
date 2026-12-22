@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { TmRunView } from '../../../shared/tmBoard'
 import type { AttentionState, Notebook, Project, Terminal, Workspace } from '../global'
 import {
   clampProjectInsertionSlot,
@@ -6,6 +7,12 @@ import {
   partitionProjects,
   sortAllProjects
 } from '../projectOrder'
+import {
+  agentTabKey,
+  stripEphemeralTerminals,
+  type BoardViewMode,
+  type TmAgentTabRef
+} from '../tmBoardModel'
 
 const CURRENT_SCHEMA_VERSION = 1
 const SAVE_DEBOUNCE_MS = 400
@@ -20,7 +27,7 @@ function buildWorkspace(
 ): Workspace {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    projects,
+    projects: stripEphemeralTerminals(projects),
     activeProjectId,
     globalNotebooks,
     notesPanelOpen
@@ -86,6 +93,16 @@ export interface WorkspaceStoreState {
   attentionByTerminalId: Record<string, AttentionState>
   globalNotebooks: Notebook[]
   isNotesPanelOpen: boolean
+  /** Proje başına Terminaller / Board görünümü (geçici, kaydedilmez) */
+  viewModeByProjectId: Record<string, BoardViewMode>
+  /** terminal_manager run'larının son anlık görüntüsü */
+  tmRuns: TmRunView[]
+  /** Proje başına kullanıcının seçtiği run (birden çok run eşleşince) */
+  tmSelectedRunByProjectId: Record<string, string>
+  /** Açık ajan sekmeleri: terminalId → {runId, agent} */
+  tmAgentTabByTerminalId: Record<string, TmAgentTabRef>
+  /** Bu uygulama oturumunda açılmış ajan sekmeleri (kapatılsa da kalır; yeniden otomatik açılmaz) */
+  tmOpenedAgentKeys: Record<string, true>
   hydrate: (workspace: Workspace) => void
   addProject: (project: Project) => void
   removeProject: (projectId: string) => void
@@ -94,7 +111,8 @@ export interface WorkspaceStoreState {
   setActiveProject: (projectId: string) => void
   /** Ana çubuktaki (Diğer dışındaki) indekslerle yeniden sıralar */
   reorderMainProjects: (fromMainIndex: number, toMainSlot: number) => void
-  addTerminal: (projectId: string, terminal: Terminal) => void
+  /** activate false ise seçili sekme değişmez (otomatik ajan sekmeleri) */
+  addTerminal: (projectId: string, terminal: Terminal, options?: { activate?: boolean }) => void
   removeTerminal: (projectId: string, terminalId: string) => void
   /** Sekme adını değiştirir; boş ad yok sayılır */
   renameTerminal: (projectId: string, terminalId: string, name: string) => void
@@ -115,6 +133,13 @@ export interface WorkspaceStoreState {
     content: string
   ) => void
   toggleNotesPanel: () => void
+  setViewMode: (projectId: string, mode: BoardViewMode) => void
+  setTmRuns: (runs: TmRunView[]) => void
+  setTmSelectedRun: (projectId: string, runId: string) => void
+  /** Ajan sekmesini kaydeder ve bu oturumda açılmış sayar */
+  registerTmAgentTab: (terminalId: string, ref: TmAgentTabRef) => void
+  /** Açılış denemesini sayar (başarısız olsa da tekrar otomatik denenmez) */
+  markTmAgentOpened: (ref: TmAgentTabRef) => void
   getActiveProject: () => Project | undefined
   getActiveTerminalId: (projectId?: string) => string | null
   getAttention: (terminalId: string) => AttentionState
@@ -153,6 +178,11 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   attentionByTerminalId: {},
   globalNotebooks: [],
   isNotesPanelOpen: false,
+  viewModeByProjectId: {},
+  tmRuns: [],
+  tmSelectedRunByProjectId: {},
+  tmAgentTabByTerminalId: {},
+  tmOpenedAgentKeys: {},
 
   hydrate: (workspace) => {
     set({
@@ -344,7 +374,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     })
   },
 
-  addTerminal: (projectId, terminal) => {
+  addTerminal: (projectId, terminal, options) => {
     set((state) => {
       const projects = state.projects.map((project) => {
         if (project.id !== projectId) {
@@ -363,6 +393,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         state.globalNotebooks,
         state.isNotesPanelOpen
       )
+      if (options?.activate === false) {
+        return { projects }
+      }
       return {
         projects,
         activeTerminalByProjectId: {
@@ -498,13 +531,24 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         }
       }
 
+      let tmAgentTabByTerminalId = state.tmAgentTabByTerminalId
+      if (terminalId in tmAgentTabByTerminalId) {
+        tmAgentTabByTerminalId = { ...tmAgentTabByTerminalId }
+        delete tmAgentTabByTerminalId[terminalId]
+      }
+
       schedulePersist(
         projects,
         state.activeProjectId,
         state.globalNotebooks,
         state.isNotesPanelOpen
       )
-      return { projects, attentionByTerminalId, activeTerminalByProjectId }
+      return {
+        projects,
+        attentionByTerminalId,
+        activeTerminalByProjectId,
+        tmAgentTabByTerminalId
+      }
     })
   },
 
@@ -724,6 +768,47 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       )
       return { isNotesPanelOpen }
     })
+  },
+
+  setViewMode: (projectId, mode) => {
+    set((state) => {
+      const current = state.viewModeByProjectId[projectId] ?? 'terminals'
+      if (current === mode) {
+        return state
+      }
+      return { viewModeByProjectId: { ...state.viewModeByProjectId, [projectId]: mode } }
+    })
+  },
+
+  setTmRuns: (runs) => {
+    set({ tmRuns: runs })
+  },
+
+  setTmSelectedRun: (projectId, runId) => {
+    set((state) => {
+      if (state.tmSelectedRunByProjectId[projectId] === runId) {
+        return state
+      }
+      return {
+        tmSelectedRunByProjectId: { ...state.tmSelectedRunByProjectId, [projectId]: runId }
+      }
+    })
+  },
+
+  registerTmAgentTab: (terminalId, ref) => {
+    set((state) => ({
+      tmAgentTabByTerminalId: { ...state.tmAgentTabByTerminalId, [terminalId]: ref },
+      tmOpenedAgentKeys: { ...state.tmOpenedAgentKeys, [agentTabKey(ref.runId, ref.agent)]: true }
+    }))
+  },
+
+  markTmAgentOpened: (ref) => {
+    const key = agentTabKey(ref.runId, ref.agent)
+    set((state) =>
+      state.tmOpenedAgentKeys[key]
+        ? state
+        : { tmOpenedAgentKeys: { ...state.tmOpenedAgentKeys, [key]: true } }
+    )
   },
 
   getActiveProject: () => {

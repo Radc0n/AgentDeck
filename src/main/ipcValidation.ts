@@ -1,3 +1,5 @@
+import type { TmOpenAgentTerminalRequest, TmNewRunTerminalRequest } from '../shared/tmBoard'
+import { TM_AGENT_PATTERN, TM_RUN_PATTERN } from './tmParsing'
 import { existsSync, statSync } from 'fs'
 import type {
   AttentionDismissRequest,
@@ -219,4 +221,17 @@ export function validateClipboardWriteRequest(value: unknown): ClipboardWriteReq
   return {
     text: asBoundedString(request.text, 'Pano metni', MAX_CLIPBOARD_TEXT_LENGTH, true)
   }
+}
+
+export function validateTmOpenAgentTerminalRequest(value: unknown): TmOpenAgentTerminalRequest {
+  const request = asRecord(value, 'Terminal manager isteği')
+  const terminalId = asTerminalId(request.terminalId)
+  const runId = asBoundedString(request.runId, 'Run kimliği', 64)
+  const agent = asBoundedString(request.agent, 'Ajan adı', 255)
+  if (!TM_RUN_PATTERN.test(runId) || !TM_AGENT_PATTERN.test(agent)) throw new Error('Run veya ajan kimliği geçersiz.')
+  return { terminalId, runId, agent }
+}
+export function validateTmNewRunTerminalRequest(value: unknown): TmNewRunTerminalRequest {
+  const request = asRecord(value, 'Terminal manager isteği')
+  return { terminalId: asTerminalId(request.terminalId), projectId: asTerminalId(request.projectId) }
 }

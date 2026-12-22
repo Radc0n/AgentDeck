@@ -1,3 +1,5 @@
+import type { TmBoardApi } from '../../shared/tmBoard'
+
 export type TerminalProfile =
   | 'grok'
   | 'shell'
@@ -23,6 +25,8 @@ export interface Terminal {
   command?: string
   cwd: string
   order: number
+  /** Board'un açtığı salt-okunur ajan sekmesi: çalışma alanına hiç kaydedilmez. */
+  ephemeral?: boolean
 }
 
 export interface Notebook {
@@ -173,6 +177,7 @@ declare module '*.wav?url' {
 declare global {
   interface Window {
     agentdeck: AgentDeckBridge
+    tmBoard: TmBoardApi
   }
 }
 

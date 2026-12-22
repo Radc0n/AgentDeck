@@ -112,7 +112,7 @@ export function TerminalWorkspace(): React.JSX.Element {
           <div className="terminal-workspace__empty terminal-workspace__empty--overlay">
             <p className="terminal-workspace__empty-title">Terminal yok</p>
             <p className="terminal-workspace__empty-copy">
-              Üst bardan “+ Terminal” veya sekme şeridindeki + ile oturum açın.
+              Üst bardaki + veya sekme şeridindeki + ile oturum açın.
             </p>
           </div>
         ) : null}

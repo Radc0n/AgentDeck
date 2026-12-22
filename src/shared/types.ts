@@ -22,6 +22,8 @@ export interface Terminal {
   command?: string
   cwd: string
   order: number
+  /** Board'un açtığı salt-okunur ajan sekmesi: renderer bunu hiç kaydetmez. */
+  ephemeral?: boolean
 }
 
 /** Not paneli defteri — serbest metin scratchpad. */

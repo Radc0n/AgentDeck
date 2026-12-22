@@ -9,8 +9,12 @@ import {
   type IpcMainInvokeEvent,
   type WebContents
 } from 'electron'
-import { appendFileSync } from 'fs'
-import { basename } from 'path'
+import { appendFileSync, accessSync, constants, statSync, realpathSync } from 'fs'
+import { homedir } from 'os'
+import { basename, delimiter, isAbsolute, join, resolve } from 'path'
+import { TM_IPC_CHANNELS, type TmIpcChannel, type TmOpenTerminalResult } from '../shared/tmBoard'
+import { TmBoardWatcher } from './tmBoardWatcher'
+import { buildTerminalEnv } from './terminalEnv'
 import {
   IPC_CHANNELS,
   type IpcChannel,
@@ -49,7 +53,9 @@ import {
   validateTerminalRenameRequest,
   validateTerminalResizeRequest,
   validateTerminalWriteRequest,
-  validateWorkspace
+  validateWorkspace,
+  validateTmOpenAgentTerminalRequest,
+  validateTmNewRunTerminalRequest
 } from './ipcValidation'
 import { playAttentionSound } from './attentionSound'
 import { ensureGrokNotificationConfig } from './grokNotifications'
@@ -60,6 +66,7 @@ import { loadWorkspace, saveWorkspace } from './sessionStore'
 
 const trustedRendererIds = new Set<number>()
 const attentionByTerminal = new Map<string, AttentionContext>()
+const tmViewerTerminals = new Set<string>()
 // Her terminalin profili. Bildirim (needsAttention) yalnızca ajan profilli terminallere
 // (grok/claude/cursor/codex/antigravity/opencode/custom) izin verilir; düz "shell" başıboş bir bell (\x07)
 // gönderse bile noktayı yakmamalı.
@@ -103,7 +110,7 @@ function assertTrustedSender(event: IpcMainInvokeEvent): void {
 }
 
 function secureHandle<TArgs extends unknown[], TResult>(
-  channel: IpcChannel,
+  channel: IpcChannel | TmIpcChannel,
   listener: (event: IpcMainInvokeEvent, ...args: TArgs) => TResult
 ): void {
   ipcMain.handle(channel, (event, ...args) => {
@@ -126,6 +133,7 @@ function traceAttention(line: string): void {
 }
 
 function isAgentTerminal(terminalId: string): boolean {
+  if (tmViewerTerminals.has(terminalId)) return false
   const profile = terminalProfiles.get(terminalId)
   return (
     profile === 'grok' ||
@@ -407,6 +415,9 @@ function ensurePtyCallbacks(): void {
       sendTerminalData(terminalId, data)
     }
 
+    // Viewer output is displayed and buffered, but never enters attention handling.
+    if (tmViewerTerminals.has(terminalId)) return
+
     const kind = classifyPtyOutput(data)
     if (kind === 'notify' && isAgentTerminal(terminalId)) {
       applyAgentNotify(terminalId)
@@ -441,6 +452,7 @@ function ensurePtyCallbacks(): void {
   })
 
   ptyManager.onExit((terminalId, exitCode, signal) => {
+    tmViewerTerminals.delete(terminalId)
     attentionByTerminal.delete(terminalId)
     terminalProfiles.delete(terminalId)
     terminalLabels.delete(terminalId)
@@ -515,9 +527,124 @@ function spawnTerminalFromRequest(request: CreateTerminalRequest): void {
   })
 }
 
+export const tmBoardWatcher = new TmBoardWatcher((snapshot) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed() && trustedRendererIds.has(window.webContents.id)) {
+      window.webContents.send(TM_IPC_CHANNELS.RUNS_CHANGED, snapshot)
+    }
+  }
+})
+
+function matchingProject(repo: string): string | null {
+  const normalize = (path: string): string => {
+    try {
+      return realpathSync(resolve(path))
+    } catch {
+      return resolve(path)
+    }
+  }
+  const normalizedRepo = normalize(repo)
+  return loadWorkspace().projects.filter(p => {
+    const path = normalize(p.path)
+    return normalizedRepo === path || normalizedRepo.startsWith(path + '/')
+  }).sort((a, b) => normalize(b.path).length - normalize(a.path).length)[0]?.id ?? null
+}
+
+function resolvePython(): string {
+  for (const path of (buildTerminalEnv().PATH ?? '').split(delimiter)) {
+    const candidate = join(path, process.platform === 'win32' ? 'python3.exe' : 'python3')
+    try {
+      accessSync(candidate, constants.X_OK)
+      if (statSync(candidate).isFile()) return candidate
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+  throw new Error('python3 bulunamadı.')
+}
+
+function queueTmCommand(terminalId: string): () => void {
+  let quiet: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+  const finish = (write: boolean): void => {
+    if (stopped) return
+    stopped = true
+    clearTimeout(quiet)
+    clearTimeout(deadline)
+    offData()
+    offExit()
+    if (write && ptyManager.hasTerminal(terminalId)) {
+      try {
+        ptyManager.write(terminalId, '/terminal_manager ')
+      } catch {
+        // The PTY may have closed while its exit event was pending.
+      }
+    }
+  }
+  const offData = ptyManager.onData((id) => {
+    if (id !== terminalId) return
+    clearTimeout(quiet)
+    quiet = setTimeout(() => finish(true), 1500)
+  })
+  const offExit = ptyManager.onExit((id) => { if (id === terminalId) finish(false) })
+  const deadline = setTimeout(() => finish(true), 15000)
+  return () => finish(false)
+}
+
 export function registerIpcHandlers(): void {
   ensurePtyCallbacks()
   startAttentionPolling()
+
+  secureHandle(TM_IPC_CHANNELS.GET_RUNS, () => tmBoardWatcher.getSnapshot())
+  secureHandle(TM_IPC_CHANNELS.OPEN_AGENT_TERMINAL, (_event, raw: unknown): TmOpenTerminalResult => {
+    const request = validateTmOpenAgentTerminalRequest(raw)
+    if (ptyManager.hasTerminal(request.terminalId)) throw new Error('Terminal zaten çalışıyor.')
+    const run = tmBoardWatcher.resolveRun(request.runId)
+    if (!run || !run.agents.some(a => a.name === request.agent)) throw new Error('Run veya ajan bulunamadı.')
+    const fallback = join(homedir(), '.claude', 'skills', 'terminal_manager', 'run_agent.py')
+    const validRunner = (path: string | undefined): path is string => {
+      if (!path || !isAbsolute(path) || basename(path) !== 'run_agent.py') return false
+      try { return statSync(path).isFile() } catch { return false }
+    }
+    const runner = validRunner(run.registry.runner) ? run.registry.runner : fallback
+    if (!validRunner(runner)) throw new Error('run_agent.py bulunamadı.')
+    const file = resolvePython()
+    tmViewerTerminals.add(request.terminalId)
+    try {
+      ptyManager.spawnTerminal(request.terminalId, {
+        file,
+        args: [runner, 'watch', run.registry.run_dir, request.agent],
+        cwd: run.registry.repo
+      })
+    } catch (error) {
+      tmViewerTerminals.delete(request.terminalId)
+      throw error
+    }
+    terminalProfiles.set(request.terminalId, 'shell')
+    terminalLabels.set(request.terminalId, { label: `tm: ${request.agent}` })
+    return { terminalId: request.terminalId, name: `tm: ${request.agent}`, profile: 'shell', cwd: run.registry.repo, projectId: matchingProject(run.registry.repo) }
+  })
+  secureHandle(TM_IPC_CHANNELS.NEW_RUN_TERMINAL, (_event, raw: unknown): TmOpenTerminalResult => {
+    const request = validateTmNewRunTerminalRequest(raw)
+    const project = loadWorkspace().projects.find(p => p.id === request.projectId)
+    if (!project) throw new Error('Proje bulunamadı.')
+    validateProjectPath(project.path, true)
+    if (ptyManager.hasTerminal(request.terminalId)) throw new Error('Terminal zaten çalışıyor.')
+    const cancel = queueTmCommand(request.terminalId)
+    try {
+      spawnTerminalFromRequest({
+        id: request.terminalId,
+        profile: 'claude',
+        cwd: project.path,
+        label: 'terminal_manager',
+        projectName: project.name
+      })
+    } catch (error) {
+      cancel()
+      throw error
+    }
+    return { terminalId: request.terminalId, name: 'terminal_manager', profile: 'claude', cwd: project.path, projectId: project.id }
+  })
 
   secureHandle(
     IPC_CHANNELS.TERMINAL_CREATE,
@@ -525,6 +652,7 @@ export function registerIpcHandlers(): void {
       const request = validateCreateTerminalRequest(rawRequest)
       try {
         if (ptyManager.hasTerminal(request.id)) {
+          if (tmViewerTerminals.has(request.id)) return { ok: true }
           if (!attentionByTerminal.has(request.id)) {
             attentionByTerminal.set(request.id, createAttentionContext())
           }
@@ -604,6 +732,7 @@ export function registerIpcHandlers(): void {
     } catch (error) {
       throw new Error(toErrorMessage(error, 'Terminal kapatılamadı.'))
     } finally {
+      tmViewerTerminals.delete(request.terminalId)
       attentionByTerminal.delete(request.terminalId)
       terminalProfiles.delete(request.terminalId)
       terminalLabels.delete(request.terminalId)

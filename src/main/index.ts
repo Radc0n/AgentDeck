@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, net, protocol, screen, session } from 'electr
 import { existsSync } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { pathToFileURL } from 'url'
-import { focusFromSecondInstance, registerIpcHandlers, trustRenderer } from './ipc'
+import { focusFromSecondInstance, registerIpcHandlers, trustRenderer, tmBoardWatcher } from './ipc'
 
 const APP_SCHEME = 'agentdeck'
 const APP_HOST = 'bundle'
@@ -156,6 +156,7 @@ if (!hasInstanceLock) {
     registerApplicationProtocol()
     configureSessionSecurity()
     registerIpcHandlers()
+    tmBoardWatcher.start()
     createWindow()
 
     app.on('activate', () => {
@@ -171,3 +172,5 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
+
+app.on('before-quit', () => tmBoardWatcher.stop())
