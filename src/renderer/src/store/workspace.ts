@@ -7,8 +7,8 @@ import {
   partitionProjects,
   sortAllProjects
 } from '../projectOrder'
+import { mainTerminals, newlyFinishedRunIds } from '../tmAgentStrip'
 import {
-  agentTabKey,
   stripEphemeralTerminals,
   type BoardViewMode,
   type TmAgentTabRef
@@ -56,6 +56,16 @@ function schedulePersist(
   }, SAVE_DEBOUNCE_MS)
 }
 
+function withMarkedUnread(projects: Project[], projectId: string, unread: boolean): Project[] {
+  const current = projects.find((project) => project.id === projectId)
+  if (!current || (current.markedUnread === true) === unread) {
+    return projects
+  }
+  return projects.map((project) =>
+    project.id === projectId ? { ...project, markedUnread: unread } : project
+  )
+}
+
 function terminalIdsForProject(project: Project): string[] {
   return project.terminals.map((terminal) => terminal.id)
 }
@@ -101,13 +111,17 @@ export interface WorkspaceStoreState {
   tmSelectedRunByProjectId: Record<string, string>
   /** Açık ajan sekmeleri: terminalId → {runId, agent} */
   tmAgentTabByTerminalId: Record<string, TmAgentTabRef>
-  /** Bu uygulama oturumunda açılmış ajan sekmeleri (kapatılsa da kalır; yeniden otomatik açılmaz) */
-  tmOpenedAgentKeys: Record<string, true>
+  /** Ajan şeridi açık olan ana sekmeler (host anahtarı) */
+  tmOpenHosts: Record<string, true>
+  /** Biten ama ana sekmesine henüz bakılmamış koşular */
+  tmTraceByRunId: Record<string, true>
   hydrate: (workspace: Workspace) => void
   addProject: (project: Project) => void
   removeProject: (projectId: string) => void
   togglePinProject: (projectId: string) => void
   setProjectOther: (projectId: string, other: boolean) => void
+  /** Elle konan okunmadı işareti; terminal bildirimlerine dokunmaz */
+  setProjectMarkedUnread: (projectId: string, unread: boolean) => void
   setActiveProject: (projectId: string) => void
   /** Ana çubuktaki (Diğer dışındaki) indekslerle yeniden sıralar */
   reorderMainProjects: (fromMainIndex: number, toMainSlot: number) => void
@@ -136,10 +150,11 @@ export interface WorkspaceStoreState {
   setViewMode: (projectId: string, mode: BoardViewMode) => void
   setTmRuns: (runs: TmRunView[]) => void
   setTmSelectedRun: (projectId: string, runId: string) => void
-  /** Ajan sekmesini kaydeder ve bu oturumda açılmış sayar */
   registerTmAgentTab: (terminalId: string, ref: TmAgentTabRef) => void
-  /** Açılış denemesini sayar (başarısız olsa da tekrar otomatik denenmez) */
-  markTmAgentOpened: (ref: TmAgentTabRef) => void
+  /** Ana sekmenin ajan şeridini açar ya da kapatır */
+  setTmHostOpen: (hostKey: string, open: boolean) => void
+  /** Bakılan sekmedeki "koşu bitti" izlerini siler */
+  clearTmTraces: (terminalId: string) => void
   getActiveProject: () => Project | undefined
   getActiveTerminalId: (projectId?: string) => string | null
   getAttention: (terminalId: string) => AttentionState
@@ -182,7 +197,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   tmRuns: [],
   tmSelectedRunByProjectId: {},
   tmAgentTabByTerminalId: {},
-  tmOpenedAgentKeys: {},
+  tmOpenHosts: {},
+  tmTraceByRunId: {},
 
   hydrate: (workspace) => {
     set({
@@ -315,19 +331,38 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     })
   },
 
-  setActiveProject: (projectId) => {
+  setProjectMarkedUnread: (projectId, unread) => {
     set((state) => {
-      if (state.activeProjectId === projectId) {
+      const projects = withMarkedUnread(state.projects, projectId, unread)
+      if (projects === state.projects) {
         return state
       }
 
       schedulePersist(
-        state.projects,
+        projects,
+        state.activeProjectId,
+        state.globalNotebooks,
+        state.isNotesPanelOpen
+      )
+      return { projects }
+    })
+  },
+
+  setActiveProject: (projectId) => {
+    set((state) => {
+      // Projeyi açmak okundu sayılır; zaten açık projenin sekmesine tıklamak da
+      const projects = withMarkedUnread(state.projects, projectId, false)
+      if (state.activeProjectId === projectId && projects === state.projects) {
+        return state
+      }
+
+      schedulePersist(
+        projects,
         projectId,
         state.globalNotebooks,
         state.isNotesPanelOpen
       )
-      return { activeProjectId: projectId }
+      return { projects, activeProjectId: projectId }
     })
   },
 
@@ -413,7 +448,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         return state
       }
 
-      const sorted = [...project.terminals].sort((a, b) => a.order - b.order)
+      // İndeksler görünen sekmelere göredir; izleme terminalleri sırasını korur
+      const sorted = mainTerminals(project.terminals).sort((a, b) => a.order - b.order)
+      const viewers = project.terminals.filter((terminal) => terminal.ephemeral === true)
       if (
         fromIndex < 0 ||
         fromIndex >= sorted.length ||
@@ -439,7 +476,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       )
 
       const projects = state.projects.map((item) =>
-        item.id === projectId ? { ...item, terminals: reindexed } : item
+        item.id === projectId ? { ...item, terminals: [...reindexed, ...viewers] } : item
       )
       schedulePersist(
         projects,
@@ -521,9 +558,12 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
             projectId
           )
         } else {
+          // Gizli bir izleme terminali kendiliğinden öne gelmesin
+          const visible = mainTerminals(remaining)
+          const candidates = visible.length > 0 ? visible : remaining
           const successor =
-            remaining.find((terminal) => terminal.order >= closedOrder) ??
-            remaining[remaining.length - 1]
+            candidates.find((terminal) => terminal.order >= closedOrder) ??
+            candidates[candidates.length - 1]
           activeTerminalByProjectId = {
             ...state.activeTerminalByProjectId,
             [projectId]: successor.id
@@ -781,7 +821,48 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   setTmRuns: (runs) => {
-    set({ tmRuns: runs })
+    set((state) => {
+      const finished = newlyFinishedRunIds(state.tmRuns, runs)
+      if (finished.length === 0) {
+        return { tmRuns: runs }
+      }
+      const tmTraceByRunId = { ...state.tmTraceByRunId }
+      for (const runId of finished) {
+        tmTraceByRunId[runId] = true
+      }
+      return { tmRuns: runs, tmTraceByRunId }
+    })
+  },
+
+  clearTmTraces: (terminalId) => {
+    set((state) => {
+      const seen = state.tmRuns.filter(
+        (run) => run.registry.terminal_id === terminalId && state.tmTraceByRunId[run.runId]
+      )
+      if (seen.length === 0) {
+        return state
+      }
+      const tmTraceByRunId = { ...state.tmTraceByRunId }
+      for (const run of seen) {
+        delete tmTraceByRunId[run.runId]
+      }
+      return { tmTraceByRunId }
+    })
+  },
+
+  setTmHostOpen: (hostKey, open) => {
+    set((state) => {
+      if ((state.tmOpenHosts[hostKey] ?? false) === open) {
+        return state
+      }
+      const tmOpenHosts = { ...state.tmOpenHosts }
+      if (open) {
+        tmOpenHosts[hostKey] = true
+      } else {
+        delete tmOpenHosts[hostKey]
+      }
+      return { tmOpenHosts }
+    })
   },
 
   setTmSelectedRun: (projectId, runId) => {
@@ -797,18 +878,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   registerTmAgentTab: (terminalId, ref) => {
     set((state) => ({
-      tmAgentTabByTerminalId: { ...state.tmAgentTabByTerminalId, [terminalId]: ref },
-      tmOpenedAgentKeys: { ...state.tmOpenedAgentKeys, [agentTabKey(ref.runId, ref.agent)]: true }
+      tmAgentTabByTerminalId: { ...state.tmAgentTabByTerminalId, [terminalId]: ref }
     }))
-  },
-
-  markTmAgentOpened: (ref) => {
-    const key = agentTabKey(ref.runId, ref.agent)
-    set((state) =>
-      state.tmOpenedAgentKeys[key]
-        ? state
-        : { tmOpenedAgentKeys: { ...state.tmOpenedAgentKeys, [key]: true } }
-    )
   },
 
   getActiveProject: () => {

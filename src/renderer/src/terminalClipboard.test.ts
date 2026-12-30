@@ -3,6 +3,8 @@ import {
   decidePasteAction,
   isCopyKey,
   isPasteKey,
+  metaShortcutSequence,
+  modelPickerInput,
   shouldCopyOnKeyUp,
   type ClipboardKeyEvent
 } from './terminalClipboard'
@@ -68,6 +70,37 @@ describe('shouldCopyOnKeyUp', () => {
     expect(shouldCopyOnKeyUp(key({ type: 'keydown', key: 'ArrowRight', shiftKey: true }))).toBe(
       false
     )
+  })
+})
+
+describe('metaShortcutSequence', () => {
+  it('Option+T/O, üretilen karakterden bağımsız Meta dizisi olur', () => {
+    expect(metaShortcutSequence(key({ key: '₺', code: 'KeyT', altKey: true }))).toBe('\x1bt')
+    expect(metaShortcutSequence(key({ key: 'ø', code: 'KeyO', altKey: true }))).toBe('\x1bo')
+  })
+
+  it('diğer Option tuşları, AltGr ve keyup dokunulmaz', () => {
+    expect(metaShortcutSequence(key({ key: '@', code: 'KeyQ', altKey: true }))).toBeNull()
+    expect(metaShortcutSequence(key({ code: 'KeyP', altKey: true }))).toBeNull()
+    expect(metaShortcutSequence(key({ code: 'KeyT', altKey: true, ctrlKey: true }))).toBeNull()
+    expect(metaShortcutSequence(key({ code: 'KeyT' }))).toBeNull()
+    expect(metaShortcutSequence(key({ type: 'keyup', code: 'KeyT', altKey: true }))).toBeNull()
+  })
+})
+
+describe('modelPickerInput', () => {
+  const optionM = key({ key: 'µ', code: 'KeyM', altKey: true })
+
+  it('Option+M ajana göre model seçiciyi açar', () => {
+    expect(modelPickerInput(optionM, 'claude')).toBe('\x1bp')
+    expect(modelPickerInput(optionM, 'opencode')).toBe('\x18m')
+  })
+
+  it('kısayolu olmayan ajanda, AltGr ile ve başka tuşta bir şey yazmaz', () => {
+    expect(modelPickerInput(optionM, 'codex')).toBeNull()
+    expect(modelPickerInput(optionM, 'shell')).toBeNull()
+    expect(modelPickerInput(key({ code: 'KeyM', altKey: true, ctrlKey: true }), 'codex')).toBeNull()
+    expect(modelPickerInput(key({ code: 'KeyP', altKey: true }), 'codex')).toBeNull()
   })
 })
 

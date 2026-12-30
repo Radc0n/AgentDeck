@@ -1,15 +1,18 @@
 import { useCallback, useState } from 'react'
 import type { Terminal, TerminalProfile } from '../global'
 import { useWorkspaceStore } from '../store/workspace'
+import { mainTerminals, nextTerminalOrder } from '../tmAgentStrip'
 
-export const PROFILE_OPTIONS: { profile: TerminalProfile; label: string }[] = [
-  { profile: 'grok', label: 'Grok' },
-  { profile: 'shell', label: 'Terminal' },
+export type SelectableProfile = Exclude<TerminalProfile, 'custom'>
+
+export const PROFILE_OPTIONS: { profile: SelectableProfile; label: string }[] = [
   { profile: 'claude', label: 'Claude' },
-  { profile: 'cursor', label: 'Cursor' },
   { profile: 'codex', label: 'Codex' },
   { profile: 'antigravity', label: 'Antigravity' },
-  { profile: 'opencode', label: 'OpenCode' }
+  { profile: 'opencode', label: 'OpenCode' },
+  { profile: 'grok', label: 'Grok' },
+  { profile: 'cursor', label: 'Cursor' },
+  { profile: 'shell', label: 'Terminal' }
 ]
 
 function nextTerminalName(profile: TerminalProfile, existing: Terminal[]): string {
@@ -48,13 +51,13 @@ export function useAddTerminal(): UseAddTerminalResult {
 
       try {
         const id = crypto.randomUUID()
-        const name = nextTerminalName(profile, activeProject.terminals)
+        const name = nextTerminalName(profile, mainTerminals(activeProject.terminals))
         const terminal: Terminal = {
           id,
           name,
           profile,
           cwd: activeProject.path,
-          order: activeProject.terminals.length
+          order: nextTerminalOrder(activeProject.terminals)
         }
 
         await window.agentdeck.createTerminal({

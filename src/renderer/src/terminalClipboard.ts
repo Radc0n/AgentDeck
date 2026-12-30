@@ -1,4 +1,5 @@
 import type { Terminal } from '@xterm/xterm'
+import type { TerminalProfile } from '../../shared/types'
 
 /**
  * Terminal kopyala/yapıştır.
@@ -36,6 +37,7 @@ export interface TerminalClipboardHost {
   readClipboard: () => Promise<ClipboardContents>
   writeClipboard: (text: string) => Promise<void>
   writePty: (data: string) => Promise<void>
+  profile: TerminalProfile
 }
 
 const SELECTION_NAV_KEYS = new Set([
@@ -92,6 +94,53 @@ export function shouldCopyOnKeyUp(event: ClipboardKeyEvent): boolean {
   }
 
   return event.shiftKey && SELECTION_NAV_KEYS.has(event.key)
+}
+
+/**
+ * Option+M ile model seçici. Yalnızca gerçek kısayolu olan ajanlar: Claude
+ * (Meta+P) ve OpenCode (Ctrl+X, M). Diğerlerine slash komutu yazmıyoruz;
+ * prompt'taki yarım yazıya eklenip gönderilebiliyor.
+ */
+const MODEL_PICKER_INPUT: Partial<Record<TerminalProfile, string>> = {
+  claude: '\x1bp',
+  opencode: '\x18m'
+}
+
+export function modelPickerInput(
+  event: ClipboardKeyEvent,
+  profile: TerminalProfile
+): string | null {
+  if (event.type !== 'keydown' || !event.altKey || event.code !== 'KeyM') {
+    return null
+  }
+
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    return null
+  }
+
+  return MODEL_PICKER_INPUT[profile] ?? null
+}
+
+/**
+ * Claude Code'un Option/Alt kısayolları (thinking, fast mode).
+ * macOS'ta Option karakter yazar (₺, ø); yalnızca bu tuşları Meta olarak gönderiyoruz,
+ * diğer Option karakterleri (@ # [ ] { }) çalışmaya devam etsin.
+ */
+const META_SHORTCUTS: Record<string, string> = {
+  KeyT: '\x1bt',
+  KeyO: '\x1bo'
+}
+
+export function metaShortcutSequence(event: ClipboardKeyEvent): string | null {
+  if (event.type !== 'keydown' || !event.altKey) {
+    return null
+  }
+
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    return null
+  }
+
+  return META_SHORTCUTS[event.code] ?? null
 }
 
 export function decidePasteAction(contents: ClipboardContents): PasteAction {
@@ -218,6 +267,22 @@ export function installClipboardPolicy(
     if (isPasteKey(keyEvent)) {
       if (!event.repeat) {
         pasteFromHost()
+      }
+      return consumeKey(event)
+    }
+
+    const modelInput = modelPickerInput(keyEvent, host.profile)
+    if (modelInput !== null) {
+      if (!event.repeat) {
+        terminal.input(modelInput)
+      }
+      return consumeKey(event)
+    }
+
+    const metaSequence = metaShortcutSequence(keyEvent)
+    if (metaSequence !== null) {
+      if (!event.repeat) {
+        terminal.input(metaSequence)
       }
       return consumeKey(event)
     }

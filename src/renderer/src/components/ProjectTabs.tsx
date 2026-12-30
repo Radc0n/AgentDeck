@@ -9,7 +9,9 @@ import {
 } from '../projectOrder'
 import { projectHasUnreadAttention } from '../projectAttention'
 import { useWorkspaceStore } from '../store/workspace'
+import { mainTerminals } from '../tmAgentStrip'
 import { ProjectContextMenu } from './ProjectContextMenu'
+import { TabScroller } from './TabScroller'
 
 function createProjectFromPath(path: string, name?: string): Project {
   const segments = path.split(/[/\\]/)
@@ -37,7 +39,7 @@ function projectTabClassName(
   isActive: boolean,
   isInaccessible: boolean
 ): string {
-  const hasTerminals = project.terminals.length > 0
+  const hasTerminals = mainTerminals(project.terminals).length > 0
   return [
     'project-tab',
     isActive ? 'project-tab--active' : '',
@@ -57,6 +59,7 @@ export function ProjectTabs(): React.JSX.Element {
   const removeProject = useWorkspaceStore((state) => state.removeProject)
   const togglePinProject = useWorkspaceStore((state) => state.togglePinProject)
   const setProjectOther = useWorkspaceStore((state) => state.setProjectOther)
+  const setProjectMarkedUnread = useWorkspaceStore((state) => state.setProjectMarkedUnread)
   const reorderMainProjects = useWorkspaceStore((state) => state.reorderMainProjects)
   const addProject = useWorkspaceStore((state) => state.addProject)
   const hydrate = useWorkspaceStore((state) => state.hydrate)
@@ -344,6 +347,19 @@ export function ProjectTabs(): React.JSX.Element {
     }
   }
 
+  const handleToggleUnread = (project: Project): void => {
+    const hasUnread = projectHasUnreadAttention(project, attentionByTerminalId)
+    setProjectMarkedUnread(project.id, !hasUnread)
+    const terminalIds = project.terminals
+      .map((terminal) => terminal.id)
+      .filter((terminalId) => attentionByTerminalId[terminalId] === 'needsAttention')
+    if (hasUnread && terminalIds.length > 0) {
+      window.agentdeck
+        .dismissAttentionForTerminals({ terminalIds })
+        .catch((error) => console.error('Bildirimler okundu yapılamadı:', error))
+    }
+  }
+
   const handleRemoveProject = async (projectId: string, projectName: string): Promise<void> => {
     const project = projects.find((item) => item.id === projectId)
     if (!project) {
@@ -413,6 +429,8 @@ export function ProjectTabs(): React.JSX.Element {
         ]
           .filter(Boolean)
           .join(' ')}
+        data-tab-active={isActive ? '' : undefined}
+        data-tab-unread={hasUnread ? project.name : undefined}
         onPointerDown={(event) => handlePointerDown(event, project.id)}
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => handlePointerUp(event, project.id)}
@@ -457,39 +475,42 @@ export function ProjectTabs(): React.JSX.Element {
 
   return (
     <>
-      <div
-        className={`project-tabs${mainProjects.length === 0 ? ' project-tabs--empty' : ''}`}
-        role="tablist"
-        aria-label="Projeler"
-      >
+      <div className={`project-tabs${mainProjects.length === 0 ? ' project-tabs--empty' : ''}`}>
         {mainProjects.length === 0 ? (
           <span className="project-tabs__empty-label">Aktif proje yok</span>
-        ) : null}
+        ) : (
+          <TabScroller
+            className="project-tabs__scroller"
+            label="Projeler"
+            activeKey={activeProjectId}
+          >
+            {mainProjects.map((project, index) => (
+              <Fragment key={project.id}>
+                {isDragging && insertionSlot === index ? (
+                  <div className="project-tabs__insertion-line" aria-hidden="true" />
+                ) : null}
+                {renderMainProjectTab(project, index)}
+              </Fragment>
+            ))}
 
-        {mainProjects.map((project, index) => (
-          <Fragment key={project.id}>
-            {isDragging && insertionSlot === index ? (
+            {isDragging && insertionSlot === mainProjects.length ? (
               <div className="project-tabs__insertion-line" aria-hidden="true" />
             ) : null}
-            {renderMainProjectTab(project, index)}
-          </Fragment>
-        ))}
 
-        {isDragging && insertionSlot === mainProjects.length ? (
-          <div className="project-tabs__insertion-line" aria-hidden="true" />
-        ) : null}
+            {isDragging ? (
+              <div
+                className={`project-tabs__other-drop${
+                  isDroppingOnOther ? ' project-tabs__other-drop--active' : ''
+                }`}
+                aria-hidden="true"
+              >
+                <span>→ Diğer</span>
+              </div>
+            ) : null}
+          </TabScroller>
+        )}
 
-        {isDragging ? (
-          <div
-            className={`project-tabs__other-drop${
-              isDroppingOnOther ? ' project-tabs__other-drop--active' : ''
-            }`}
-            aria-hidden="true"
-          >
-            <span>→ Diğer</span>
-          </div>
-        ) : null}
-
+        {/* Kayan alanın dışında: çok projede de hep görünür kalırlar */}
         {addProjectButton}
 
         <div className="project-tabs__divider project-tabs__divider--before-other" aria-hidden="true" />
@@ -586,7 +607,7 @@ export function ProjectTabs(): React.JSX.Element {
                       project,
                       attentionByTerminalId
                     )
-                    const hasTerminals = project.terminals.length > 0
+                    const hasTerminals = mainTerminals(project.terminals).length > 0
 
                     return (
                       <li key={project.id} className="project-other__row">
@@ -614,7 +635,7 @@ export function ProjectTabs(): React.JSX.Element {
                           <span className="project-other__item-meta">
                             {hasTerminals ? (
                               <span className="project-other__item-terms">
-                                {project.terminals.length} term
+                                {mainTerminals(project.terminals).length} term
                               </span>
                             ) : (
                               <span className="project-other__item-idle">boş</span>
@@ -665,9 +686,11 @@ export function ProjectTabs(): React.JSX.Element {
       {contextProject && contextMenu ? (
         <ProjectContextMenu
           project={contextProject}
+          hasUnread={projectHasUnreadAttention(contextProject, attentionByTerminalId)}
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={() => setContextMenu(null)}
+          onToggleUnread={() => handleToggleUnread(contextProject)}
           onTogglePin={() => togglePinProject(contextProject.id)}
           onToggleOther={() => setProjectOther(contextProject.id, !contextProject.other)}
           onRevealInFolder={() => {

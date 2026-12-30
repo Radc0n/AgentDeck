@@ -2,7 +2,8 @@ import { app, BrowserWindow, Menu, net, protocol, screen, session } from 'electr
 import { existsSync } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { pathToFileURL } from 'url'
-import { focusFromSecondInstance, registerIpcHandlers, trustRenderer, tmBoardWatcher } from './ipc'
+import { IPC_CHANNELS } from '../shared/ipc'
+import { displayAwake, focusFromSecondInstance, registerIpcHandlers, trustRenderer, tmBoardWatcher } from './ipc'
 
 const APP_SCHEME = 'agentdeck'
 const APP_HOST = 'bundle'
@@ -125,6 +126,18 @@ function createWindow(): void {
     }
   })
 
+  const sendVisibility = (): void => {
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(
+        IPC_CHANNELS.WINDOW_VISIBILITY,
+        mainWindow.isVisible() && !mainWindow.isMinimized()
+      )
+    }
+  }
+  mainWindow.on('show', sendVisibility)
+  mainWindow.on('hide', sendVisibility)
+  mainWindow.on('minimize', sendVisibility)
+  mainWindow.on('restore', sendVisibility)
   trustRenderer(mainWindow.webContents)
   secureWindowNavigation(mainWindow)
 
@@ -156,6 +169,7 @@ if (!hasInstanceLock) {
     registerApplicationProtocol()
     configureSessionSecurity()
     registerIpcHandlers()
+    displayAwake.restore()
     tmBoardWatcher.start()
     createWindow()
 

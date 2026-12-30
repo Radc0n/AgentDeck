@@ -46,4 +46,8 @@ describe('projectHasUnreadAttention', () => {
 
     expect(projectHasUnreadAttention(finansbot, attention)).toBe(false)
   })
+
+  it('elle okunmadı işaretlenen projede terminal olmasa da rozet gösterir', () => {
+    expect(projectHasUnreadAttention({ ...project('p', []), markedUnread: true }, {})).toBe(true)
+  })
 })

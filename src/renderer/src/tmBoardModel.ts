@@ -14,9 +14,6 @@ import type { Project } from './global'
 
 export type BoardViewMode = 'terminals' | 'board'
 
-/** Oturum başına bir run için otomatik açılacak en fazla ajan sekmesi. */
-export const AGENT_TAB_CAP = 8
-
 export const RUN_STATE_LABELS: Record<TmRunState, string> = {
   active: 'aktif',
   finished: 'bitti',
@@ -539,54 +536,6 @@ export function agentTabName(agent: TmAgentView, units: readonly TmBoardUnit[] =
     units.find((unit) => unit.agent === agent.name && unit.model)?.model ??
     (agent.backend && agent.backend !== '-' ? agent.backend : null)
   return model ? `${agent.name} · ${model}` : agent.name
-}
-
-export interface AutoOpenCandidate {
-  runId: string
-  agent: string
-  projectId: string
-}
-
-/**
- * Otomatik açılacak ajan sekmeleri: aktif run, eşleşen proje, durum dosyası olan (çalışan ya da
- * bitmiş) ajan, bu oturumda daha önce açılmamış (kullanıcı kapattıysa da), run başına en fazla cap.
- */
-export function decideAutoOpen(
-  runs: readonly TmRunView[],
-  projects: ReadonlyArray<Pick<Project, 'id' | 'path'>>,
-  openedKeys: ReadonlySet<string>,
-  cap: number = AGENT_TAB_CAP
-): AutoOpenCandidate[] {
-  const result: AutoOpenCandidate[] = []
-
-  for (const run of runs) {
-    if (run.state !== 'active') {
-      continue
-    }
-    const projectId = projectIdForRepo(run.registry.repo, projects)
-    if (!projectId) {
-      continue
-    }
-    const prefix = agentTabKey(run.runId, '')
-    let used = 0
-    for (const key of openedKeys) {
-      if (key.startsWith(prefix)) {
-        used += 1
-      }
-    }
-    for (const agent of run.agents) {
-      if (used >= cap) {
-        break
-      }
-      if (agent.status === null || openedKeys.has(agentTabKey(run.runId, agent.name))) {
-        continue
-      }
-      result.push({ runId: run.runId, agent: agent.name, projectId })
-      used += 1
-    }
-  }
-
-  return result
 }
 
 // ---------------------------------------------------------------- kayıt

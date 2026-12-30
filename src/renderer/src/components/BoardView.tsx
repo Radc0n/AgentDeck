@@ -239,7 +239,7 @@ function BoardLanes({ run, project, nowMs }: BoardLanesProps): React.JSX.Element
                     units={card.units}
                     nowMs={nowMs}
                     onOpen={() => {
-                      void openAgentTab(project.id, run, card.agent, true).then((terminalId) => {
+                      void openAgentTab(project.id, run, card.agent).then((terminalId) => {
                         if (terminalId) {
                           setViewMode(project.id, 'terminals')
                         }

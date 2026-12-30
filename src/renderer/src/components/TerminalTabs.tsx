@@ -1,7 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { Terminal, TerminalProfile } from '../global'
-import { PROFILE_OPTIONS, useAddTerminal } from '../hooks/useAddTerminal'
+import { useAddTerminal } from '../hooks/useAddTerminal'
 import { useWorkspaceStore } from '../store/workspace'
+import { traceForTerminal, type AgentHost } from '../tmAgentStrip'
+import { ProfileIcon } from './ProfileIcon'
+import { ProfileMenu } from './ProfileMenu'
+import { TabScroller } from './TabScroller'
 
 const PROFILE_LABELS: Record<TerminalProfile, string> = {
   grok: 'Grok',
@@ -111,9 +115,47 @@ function TerminalTabContextMenu({
   )
 }
 
+interface AgentToggleProps {
+  host: AgentHost
+  open: boolean
+  onToggle: () => void
+}
+
+/** "2/4" sayacı ve ok; hata varsa kırmızı "1 hata". */
+function AgentToggle({ host, open, onToggle }: AgentToggleProps): React.JSX.Element {
+  const summary = `${host.done}/${host.total} ajan bitti${host.errors > 0 ? `, ${host.errors} hata` : ''}`
+  return (
+    <button
+      type="button"
+      className={`terminal-tabs__agents${host.errors > 0 ? ' terminal-tabs__agents--error' : ''}`}
+      aria-expanded={open}
+      aria-label={`${summary}. Ajanları ${open ? 'gizle' : 'göster'}`}
+      title={summary}
+      onClick={onToggle}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      {host.errors > 0 ? `${host.errors} hata` : `${host.done}/${host.total}`}
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+        <path
+          d={open ? 'M2.5 6.25 5 3.75l2.5 2.5' : 'M2.5 3.75 5 6.25l2.5-2.5'}
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  )
+}
+
 interface TerminalTabsProps {
   projectId: string
   terminals: Terminal[]
+  hosts: AgentHost[]
+  /** Şu an kendisi ya da bir ajanı görünen host */
+  shownHostKey: string | null
+  openHostKey: string | null
+  onToggleHost: (host: AgentHost) => void
   activeTerminalId: string | null
   onSelect: (terminalId: string) => void
   onClose: (terminalId: string) => void
@@ -135,11 +177,17 @@ function resolveTerminalInsertionSlot(
 export function TerminalTabs({
   projectId,
   terminals,
+  hosts,
+  shownHostKey,
+  openHostKey,
+  onToggleHost,
   activeTerminalId,
   onSelect,
   onClose
 }: TerminalTabsProps): React.JSX.Element {
   const attentionByTerminalId = useWorkspaceStore((state) => state.attentionByTerminalId)
+  const tmRuns = useWorkspaceStore((state) => state.tmRuns)
+  const tmTraceByRunId = useWorkspaceStore((state) => state.tmTraceByRunId)
   const reorderTerminals = useWorkspaceStore((state) => state.reorderTerminals)
   const renameTerminal = useWorkspaceStore((state) => state.renameTerminal)
   const { canAdd, isAdding, addTerminalWithProfile } = useAddTerminal()
@@ -313,11 +361,19 @@ export function TerminalTabs({
   const isDragging = draggingId !== null
 
   return (
-    <div className="terminal-tabs" role="tablist" aria-label="Proje terminalleri">
+    <div className="terminal-tabs">
       {/* Sekmeler ayrı scroll; + overflow dışında kalsın ki profil menüsü kesilmesin */}
-      <div className="terminal-tabs__list">
+      <TabScroller
+        className="terminal-tabs__list"
+        label="Proje terminalleri"
+        activeKey={`${activeTerminalId ?? ''}|${shownHostKey ?? ''}`}
+      >
         {sorted.map((terminal, index) => {
-          const isActive = terminal.id === activeTerminalId
+          const host = hosts.find((entry) => entry.terminalId === terminal.id) ?? null
+          const trace = host ? null : traceForTerminal(tmRuns, tmTraceByRunId, terminal.id)
+          // Ajanı görünen ana sekme de etkin çizilir; hangisi olduğunu şerit gösterir
+          const isActive =
+            terminal.id === activeTerminalId || (host !== null && host.key === shownHostKey)
           const attention = attentionByTerminalId[terminal.id] ?? 'idle'
           const needsAttention = attention === 'needsAttention'
           const isItemDragging = draggingId === terminal.id
@@ -341,10 +397,13 @@ export function TerminalTabs({
                 }}
                 className={[
                   'terminal-tabs__item',
+                  host ? 'terminal-tabs__item--host' : '',
                   isItemDragging ? 'terminal-tabs__item--dragging' : ''
                 ]
                   .filter(Boolean)
                   .join(' ')}
+                data-tab-active={isActive ? '' : undefined}
+                data-tab-unread={needsAttention ? terminal.name : undefined}
                 onPointerDown={(event) => handlePointerDown(event, terminal.id)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={(event) => handlePointerUp(event, terminal.id)}
@@ -358,7 +417,7 @@ export function TerminalTabs({
                   setContextMenu({ terminalId: terminal.id, x: event.clientX, y: event.clientY })
                 }}
                 onDoubleClick={(event) => {
-                  if ((event.target as HTMLElement).closest('.terminal-tabs__close')) {
+                  if ((event.target as HTMLElement).closest('.terminal-tabs__close, .terminal-tabs__agents')) {
                     return
                   }
                   if (!isRenaming) {
@@ -374,11 +433,12 @@ export function TerminalTabs({
                     aria-controls={`terminal-panel-${terminal.id}`}
                     className={`${tabClass} terminal-tabs__tab--renaming`}
                   >
-                    <span
-                      className={`terminal-tabs__profile terminal-tabs__profile--${terminal.profile}`}
-                    >
-                      {PROFILE_LABELS[terminal.profile]}
-                    </span>
+                    <ProfileIcon
+                      profile={terminal.profile}
+                      size={18}
+                      className="terminal-tabs__profile"
+                      label={PROFILE_LABELS[terminal.profile]}
+                    />
                     <input
                       ref={renameInputRef}
                       className="terminal-tabs__rename-input"
@@ -411,17 +471,33 @@ export function TerminalTabs({
                     className={tabClass}
                     title={`${terminal.name} — yeniden adlandırmak için çift tıkla veya sağ tıkla`}
                   >
-                    <span
-                      className={`terminal-tabs__profile terminal-tabs__profile--${terminal.profile}`}
-                    >
-                      {PROFILE_LABELS[terminal.profile]}
-                    </span>
+                    <ProfileIcon
+                      profile={terminal.profile}
+                      size={18}
+                      className="terminal-tabs__profile"
+                      label={PROFILE_LABELS[terminal.profile]}
+                    />
                     <span className="terminal-tabs__name">{terminal.name}</span>
+                    {trace ? (
+                      <span
+                        className={`terminal-tabs__trace${trace.ok ? '' : ' terminal-tabs__trace--error'}`}
+                        aria-label={`Koşu bitti: ${trace.done}/${trace.total} ajan${trace.ok ? '' : ', hata var'}`}
+                      >
+                        {trace.ok ? '✓' : '✕'} {trace.done}/{trace.total}
+                      </span>
+                    ) : null}
                     {needsAttention ? (
                       <span className="terminal-tabs__dot" aria-label="Dikkat gerekli" />
                     ) : null}
                   </button>
                 )}
+                {host ? (
+                  <AgentToggle
+                    host={host}
+                    open={host.key === openHostKey}
+                    onToggle={() => onToggleHost(host)}
+                  />
+                ) : null}
                 <button
                   type="button"
                   className="terminal-tabs__close"
@@ -449,7 +525,38 @@ export function TerminalTabs({
         {isDragging && insertionSlot === sorted.length ? (
           <div className="terminal-tabs__insertion-line" aria-hidden="true" />
         ) : null}
-      </div>
+
+        {/* Başlatan sekmesi olmayan koşular kendi sekmesinde durur, koşu bitince kalkar */}
+        {hosts
+          .filter((host) => host.terminalId === null)
+          .map((host) => {
+            const isShown = host.key === shownHostKey
+            return (
+              <div
+                key={host.key}
+                className="terminal-tabs__item terminal-tabs__item--host terminal-tabs__item--run"
+                data-tab-active={isShown ? '' : undefined}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isShown}
+                  className={`terminal-tabs__tab${isShown ? ' terminal-tabs__tab--active' : ''}`}
+                  title={`terminal_manager koşusu: ${host.title}`}
+                  onClick={() => onToggleHost(host)}
+                >
+                  <ProfileIcon profile="shell" size={18} className="terminal-tabs__profile" />
+                  <span className="terminal-tabs__name">{host.title}</span>
+                </button>
+                <AgentToggle
+                  host={host}
+                  open={host.key === openHostKey}
+                  onToggle={() => onToggleHost(host)}
+                />
+              </div>
+            )
+          })}
+      </TabScroller>
 
       <div className="terminal-tabs__add" ref={addRef}>
         <button
@@ -473,23 +580,14 @@ export function TerminalTabs({
         </button>
 
         {menuOpen ? (
-          <div className="terminal-tabs__menu" role="menu" aria-label="Terminal profili">
-            {PROFILE_OPTIONS.map((option) => (
-              <button
-                key={option.profile}
-                type="button"
-                role="menuitem"
-                className="terminal-tabs__menu-item"
-                disabled={isAdding}
-                onClick={() => {
-                  setMenuOpen(false)
-                  void addTerminalWithProfile(option.profile)
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <ProfileMenu
+            align="start"
+            disabled={isAdding}
+            onSelect={(profile) => {
+              setMenuOpen(false)
+              void addTerminalWithProfile(profile)
+            }}
+          />
         ) : null}
       </div>
 

@@ -36,6 +36,14 @@ export function buildAttentionNotice(info: TerminalLabel | undefined): Attention
   }
 }
 
+/** Elle "okunmadı" işaretlenen proje sekmesi için toast metni. */
+export function buildMarkedUnreadNotice(projectName: string): AttentionNotice {
+  return {
+    title: projectName.trim() || 'AgentDeck',
+    body: 'Okunmadı olarak işaretledin.'
+  }
+}
+
 /** Dock rozeti: bekleyen ajan sayısı; 0 ise rozet temizlenir. */
 export function dockBadgeText(pendingCount: number): string {
   return pendingCount > 0 ? String(pendingCount) : ''

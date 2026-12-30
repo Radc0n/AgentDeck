@@ -76,30 +76,120 @@ button:disabled {
 /* ── Custom scrollbars ─────────────────────────────────────── */
 
 .terminal-scroll::-webkit-scrollbar,
-.terminal-grid::-webkit-scrollbar,
-.project-tabs::-webkit-scrollbar {
+.terminal-grid::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 .terminal-scroll::-webkit-scrollbar-track,
-.terminal-grid::-webkit-scrollbar-track,
-.project-tabs::-webkit-scrollbar-track {
+.terminal-grid::-webkit-scrollbar-track {
   background: rgba(255, 255, 255, 0.02);
   border-radius: var(--radius);
 }
 
 .terminal-scroll::-webkit-scrollbar-thumb,
-.terminal-grid::-webkit-scrollbar-thumb,
-.project-tabs::-webkit-scrollbar-thumb {
+.terminal-grid::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.1);
   border-radius: var(--radius);
 }
 
 .terminal-scroll::-webkit-scrollbar-thumb:hover,
-.terminal-grid::-webkit-scrollbar-thumb:hover,
-.project-tabs::-webkit-scrollbar-thumb:hover {
+.terminal-grid::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.2);
+}
+
+/* ── Kayan sekme şeridi (proje ve terminal sekmeleri) ─────── */
+
+.tab-scroll {
+  --tab-scrollbar: 6px;
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/*
+ * scrollbar-width / scrollbar-color burada kullanılmaz: Chromium ikisinden biri
+ * varken ::-webkit-scrollbar stillerini yok sayar ve çubuk beyaz çizilir.
+ * Çubuğun yeri hep ayrılır; sekmeler sığmayınca dikeyde oynamasın.
+ */
+.tab-scroll__view {
+  --tab-thumb: transparent;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: scroll;
+  overflow-y: hidden;
+}
+
+.tab-scroll__view::-webkit-scrollbar {
+  height: var(--tab-scrollbar);
+}
+
+.tab-scroll__view::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 3px görünür; saydam kenarlık fareyle tutulacak alanı büyütür */
+.tab-scroll__view::-webkit-scrollbar-thumb {
+  border: solid transparent;
+  border-width: calc(var(--tab-scrollbar) - 4px) 0 1px;
+  border-radius: 4px;
+  background: var(--tab-thumb);
+  background-clip: padding-box;
+}
+
+/* Değişken şart: `:hover::-webkit-scrollbar-thumb` fare sekmenin üstündeyken yeniden çizilmiyor */
+.tab-scroll__view:hover {
+  --tab-thumb: rgba(255, 255, 255, 0.24);
+}
+
+.tab-scroll__view::-webkit-scrollbar-thumb:hover,
+.tab-scroll__view::-webkit-scrollbar-thumb:active {
+  background-color: rgba(255, 255, 255, 0.42);
+}
+
+/* Görünmeyen bir sekmede bildirim var */
+.tab-scroll__edge {
+  position: absolute;
+  top: 0;
+  bottom: var(--tab-scrollbar);
+  z-index: 2;
+  width: 36px;
+  padding: 0;
+  border: none;
+  background: linear-gradient(to left, var(--background) 55%, transparent);
+}
+
+.tab-scroll__edge--left {
+  left: 0;
+  transform: scaleX(-1);
+}
+
+.tab-scroll__edge--right {
+  right: 0;
+}
+
+.tab-scroll__edge::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--attention);
+  box-shadow: 0 0 7px rgba(212, 165, 116, 0.55);
+}
+
+.tab-scroll__edge:hover::after {
+  background: #f0c08c;
+}
+
+.tab-scroll__edge:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.35);
+  outline-offset: -2px;
 }
 
 /* ── Layout ─────────────────────────────────────────────── */
@@ -168,6 +258,7 @@ button:disabled {
 }
 
 .top-bar__icon-btn {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -203,6 +294,152 @@ button:disabled {
   flex-shrink: 0;
 }
 
+/* ── Settings menu ────────────────────────────────────────── */
+
+.settings-menu {
+  position: relative;
+}
+
+.settings-menu__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention);
+}
+
+.settings-menu__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 200;
+  width: 320px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-container);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+.settings-menu__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--on-surface);
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.settings-menu__row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.settings-menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-menu__label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-menu__hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+  opacity: 0.75;
+}
+
+.settings-menu__switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--outline-variant);
+  transition: background 0.15s;
+}
+
+.settings-menu__switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--primary);
+  transition: transform 0.15s var(--ease-out-expo);
+}
+
+.settings-menu__row[aria-checked='true'] .settings-menu__switch {
+  background: var(--attention);
+}
+
+.settings-menu__row[aria-checked='true'] .settings-menu__switch::after {
+  transform: translateX(16px);
+}
+
+.settings-menu__group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-faint);
+}
+
+.settings-menu__choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+}
+
+.settings-menu__segments {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--surface-container-lowest);
+}
+
+.settings-menu__segment {
+  padding: 3px 9px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+}
+
+.settings-menu__segment[aria-checked='true'] {
+  background: var(--surface-variant);
+  color: var(--primary);
+}
+
+.settings-menu__note {
+  margin: 0;
+  padding: 4px 12px 8px;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+.settings-menu__note--error {
+  color: var(--error);
+}
+
 /* ── Project tabs ─────────────────────────────────────────── */
 
 .project-tabs {
@@ -210,9 +447,23 @@ button:disabled {
   align-items: center;
   gap: 4px;
   flex: 1;
+  align-self: stretch;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
+}
+
+.project-tabs__scroller {
+  align-self: stretch;
+}
+
+/* Üst boşluk alttaki çubuğun yerini dengeler; sekmeler tam ortada kalır */
+.project-tabs__scroller .tab-scroll__view {
+  align-items: center;
+  gap: 4px;
+  padding-top: var(--tab-scrollbar);
+}
+
+.project-tabs__scroller .tab-scroll__edge {
+  top: var(--tab-scrollbar);
 }
 
 .project-tabs--empty {
@@ -509,7 +760,7 @@ button:disabled {
 }
 
 .project-other__panel {
-  /* fixed: overflow-x:auto olan .project-tabs içinde kesilmesin */
+  /* fixed: üst çubuk içinde kesilmesin */
   position: fixed;
   z-index: 220;
   width: min(360px, calc(100vw - 16px));
@@ -906,11 +1157,6 @@ button:disabled {
   text-transform: uppercase;
 }
 
-.btn--profile {
-  width: 100%;
-  text-align: left;
-}
-
 .btn--preset {
   background: rgba(255, 255, 255, 0.05);
   border-color: var(--border-faint);
@@ -1032,25 +1278,16 @@ button:disabled {
 
 /* Sadece sekmeler scroll; + komşu ve overflow dışında (menü kesilmesin) */
 .terminal-tabs__list {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  flex: 0 1 auto;
-  min-width: 0;
+  --tab-scrollbar: 4px;
   /* + ve meta için yer bırak; aksi halde + alta itilir */
   max-width: calc(100% - 88px);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
+  /* Alttaki çubuğun yerini dengeler; sekmeler dikeyde ortada kalır */
+  margin-top: 3px;
 }
 
-.terminal-tabs__list::-webkit-scrollbar {
-  height: 4px;
-}
-
-.terminal-tabs__list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
+.terminal-tabs__list .tab-scroll__view {
+  align-items: stretch;
+  gap: 2px;
 }
 
 .terminal-tabs__item {
@@ -1142,17 +1379,17 @@ button:disabled {
 }
 
 .terminal-tabs__profile {
+  display: block;
   flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.55;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  opacity: 0.7;
 }
 
+.terminal-tabs__tab:hover .terminal-tabs__profile,
 .terminal-tabs__tab--active .terminal-tabs__profile {
-  opacity: 0.75;
+  opacity: 1;
 }
 
 .terminal-tabs__name {
@@ -1198,7 +1435,7 @@ button:disabled {
 }
 
 .terminal-tabs__item:hover .terminal-tabs__close,
-.terminal-tabs__tab--active + .terminal-tabs__close,
+.terminal-tabs__tab--active ~ .terminal-tabs__close,
 .terminal-tabs__item:focus-within .terminal-tabs__close {
   opacity: 0.7;
 }
@@ -1249,38 +1486,78 @@ button:disabled {
   outline-offset: 1px;
 }
 
-.terminal-tabs__menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 148px;
-  padding: 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--surface-container);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+/* Ajanları olan ana sekme: sayaç, kapat düğmesinin solunda durur */
+.terminal-tabs__item--host {
+  max-width: 260px;
 }
 
-.terminal-tabs__menu-item {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 7px 10px;
+.terminal-tabs__item--host .terminal-tabs__tab {
+  padding-right: 98px;
+}
+
+.terminal-tabs__agents {
+  position: absolute;
+  right: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 48px;
+  height: 20px;
+  padding: 0 6px;
   border: none;
   border-radius: var(--radius);
-  background: transparent;
+  background: rgba(255, 255, 255, 0.1);
   color: var(--on-surface);
-  font-size: 13px;
-  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
   transition: background 120ms var(--ease-out-expo);
 }
 
-.terminal-tabs__menu-item:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.06);
+.terminal-tabs__agents:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.terminal-tabs__agents:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.35);
+  outline-offset: 1px;
+}
+
+.terminal-tabs__agents--error,
+.terminal-tabs__agents--error:hover {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+
+/* Koşu sekmesinde kapat düğmesi yok */
+.terminal-tabs__item--run {
+  cursor: default;
+}
+
+.terminal-tabs__item--run .terminal-tabs__tab {
+  padding-right: 76px;
+}
+
+.terminal-tabs__item--run .terminal-tabs__agents {
+  right: 6px;
+}
+
+.terminal-tabs__trace {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--state-done);
+}
+
+.terminal-tabs__trace--error {
+  color: var(--state-failed);
 }
 
 .terminal-tabs__meta {
@@ -1294,43 +1571,207 @@ button:disabled {
   opacity: 0.4;
 }
 
-/* ── Add terminal menu ────────────────────────────────────── */
+/* ── Agent strip (ana sekmenin ajanları) ──────────────────── */
 
-.add-terminal {
-  position: relative;
+.agent-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  background: var(--surface-container-low);
+  border-bottom: 1px solid var(--border-faint);
 }
 
-.add-terminal__menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 20;
+.agent-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.agent-strip__item {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 180px;
-  padding: 10px;
+  flex-shrink: 0;
+}
+
+.agent-strip__tab {
+  --tone: var(--state-queued);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out-expo);
+}
+
+.agent-strip__tab--running {
+  --tone: var(--state-running);
+}
+
+.agent-strip__tab--done {
+  --tone: var(--state-done);
+}
+
+.agent-strip__tab--failed {
+  --tone: var(--state-failed);
+}
+
+.agent-strip__tab--closable {
+  padding-right: 26px;
+}
+
+.agent-strip__tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.agent-strip__tab:focus-visible,
+.agent-strip__close:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.35);
+  outline-offset: -1px;
+}
+
+.agent-strip__tab--active,
+.agent-strip__tab--active:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--primary);
+}
+
+/* Biten ajan solar; bakılırken ya da üzerine gelince tam görünür */
+.agent-strip__tab--done:not(.agent-strip__tab--active):not(:hover):not(:focus-visible) {
+  opacity: 0.5;
+}
+
+.agent-strip__dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.agent-strip__icon {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.agent-strip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-strip__close {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+}
+
+.agent-strip__close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--primary);
+}
+
+/* ── Profile menu (yeni terminal) ─────────────────────────── */
+
+/* Konumu ProfileMenu.tsx verir; inset ve margin popover varsayılanlarını sıfırlar */
+.profile-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 4px;
+  overflow-y: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-container);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--on-surface);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  animation: profile-menu-in 140ms var(--ease-out-expo);
 }
 
-.add-terminal__menu-title {
-  margin: 0;
-  padding: 0 4px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--on-surface-variant);
-}
-
-.add-terminal__menu-options {
+.profile-menu__item {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--on-surface);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+}
+
+.profile-menu__item:hover:not(:disabled),
+.profile-menu__item:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--primary);
+}
+
+.profile-menu__item:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.35);
+  outline-offset: -1px;
+}
+
+.profile-menu__item:disabled {
+  opacity: 0.4;
+}
+
+.profile-menu__icon {
+  display: block;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.profile-menu__separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-subtle);
+}
+
+@keyframes profile-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-menu {
+    animation: none;
+  }
 }
 
 /* ── Terminal view ────────────────────────────────────────── */
@@ -1750,6 +2191,118 @@ button:disabled {
 .app__terminals--hidden {
   visibility: hidden;
   pointer-events: none;
+}
+
+/* ── Sahne modu ───────────────────────────────────────────── */
+
+.scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-lg);
+}
+
+/* Terminal köşeye alınır; genişlik ve yükseklik App'ten gelir (canvas da aynı ölçüyü kullanır) */
+.app__terminals--docked {
+  position: absolute;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+  max-width: 100%;
+  opacity: 1;
+}
+
+/* Köşedeki terminal sahnenin parçası gibi durur; fare oynatılınca (data-peek) ya da
+   büyütülünce gerçek görünümüne döner. Bkz. useDockPeek. */
+.app__terminals--docked:not(.app__terminals--enlarged) .terminal-workspace,
+.app__terminals--docked:not(.app__terminals--enlarged) .terminal-view,
+.app__terminals--docked:not(.app__terminals--enlarged) .terminal-view__body {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged) .terminal-view::before {
+  display: none;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged) .xterm-viewport {
+  background-color: transparent !important;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged)[data-peek] {
+  background: #0c0c0c;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) {
+  --dock-ink: #5c5c5c;
+}
+
+/* Soru okunabilsin diye bir ton açık; yine renksiz ve hareketsiz */
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .terminal-view--waiting {
+  --dock-ink: #808080;
+}
+
+/* Biten cevap baştan sona okunur; yazmaya başlayınca kalkar */
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .terminal-view--replied {
+  --dock-ink: #b0b0b0;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .xterm-viewport {
+  scrollbar-color: transparent transparent;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .terminal-view__xterm-host {
+  mask-image: linear-gradient(to bottom,
+    transparent var(--dock-band-start, 0px), black var(--dock-band-start, 0px),
+    black var(--dock-band-end, 100%), transparent var(--dock-band-end, 100%));
+}
+
+/* xterm renkleri satır içi stille ve kendi <style>'ıyla verir; !important bu yüzden */
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .xterm-rows,
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .xterm-rows span {
+  color: var(--dock-ink) !important;
+  background-color: transparent !important;
+  font-weight: 400 !important;
+  outline: none !important;
+  animation: none !important;
+}
+
+/* İmleç: yanıp sönmeyen ince bir alt çizgi (Claude kendi imlecini ters renkle çizer) */
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .xterm-rows .xterm-cursor,
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .xterm-rows .xterm-bg-257 {
+  box-shadow: inset 0 -1px 0 var(--dock-ink) !important;
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .terminal-tabs:not(:has(:focus-visible)),
+.app__terminals--docked:not(.app__terminals--enlarged):not([data-peek]) .agent-strip:not(:has(:focus-visible)) {
+  opacity: 0;
+}
+
+/* Açık renkli sistem kaydırma çubuğu köşedeki terminale göz çekiyordu */
+.app__terminals--docked .xterm-viewport {
+  color-scheme: dark;
+}
+
+.app__terminals--left {
+  left: 0;
+}
+
+.app__terminals--right {
+  right: 0;
+}
+
+.app__terminals--enlarged {
+  width: 64% !important;
+  height: 78% !important;
+  opacity: 1;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.6);
+}
+
+.app__terminals--docked:not(.app__terminals--enlarged) .terminal-tabs {
+  --terminal-tabs-height: 28px;
 }
 
 /* ── Notes panel ──────────────────────────────────────────── */
@@ -2807,4 +3360,31 @@ button:disabled {
   .board-card:hover {
     transform: none;
   }
+}
+
+.settings-menu__scene-list {
+  display: grid;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.settings-menu__scene-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.settings-menu__scene-option:hover,
+.settings-menu__scene-option:focus-visible,
+.settings-menu__scene-option[aria-checked='true'] {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
 }

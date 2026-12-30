@@ -1,6 +1,12 @@
 import type { TmAgentView, TmRunView } from '../../../shared/tmBoard'
 import type { Terminal } from '../global'
 import { useWorkspaceStore } from '../store/workspace'
+import {
+  hostKeyForRun,
+  nextTerminalOrder,
+  parentTerminalId,
+  VIEWER_ORDER_BASE
+} from '../tmAgentStrip'
 import { agentTabKey, agentTabName } from '../tmBoardModel'
 
 /** Aynı ajan için eşzamanlı ikinci açılışı engeller. */
@@ -30,20 +36,26 @@ function findAgentTab(projectId: string, runId: string, agent: string): string |
 }
 
 /**
- * Ajanın salt-okunur izleme sekmesini açar ya da zaten açıksa onu bulur.
- * activate true ise sekme seçilir (kart tıklaması); otomatik açılışta seçim değişmez.
+ * Ajanın salt-okunur izleme terminalini gösterir. Süreç yalnızca ilk tıklamada başlar;
+ * terminal sekme satırında değil, ana sekmenin ajan şeridinde durur.
  */
 export async function openAgentTab(
   projectId: string,
   run: TmRunView,
-  agent: TmAgentView,
-  activate: boolean
+  agent: TmAgentView
 ): Promise<string | null> {
+  const showStrip = (): void => {
+    const state = useWorkspaceStore.getState()
+    const project = state.projects.find((item) => item.id === projectId)
+    if (project) {
+      state.setTmHostOpen(hostKeyForRun(run, project.terminals), true)
+    }
+  }
+
   const existing = findAgentTab(projectId, run.runId, agent.name)
   if (existing) {
-    if (activate) {
-      useWorkspaceStore.getState().setActiveTerminal(projectId, existing)
-    }
+    useWorkspaceStore.getState().setActiveTerminal(projectId, existing)
+    showStrip()
     return existing
   }
 
@@ -53,7 +65,6 @@ export async function openAgentTab(
   }
   pendingAgentKeys.add(key)
   const ref = { runId: run.runId, agent: agent.name }
-  useWorkspaceStore.getState().markTmAgentOpened(ref)
 
   try {
     const terminalId = crypto.randomUUID()
@@ -73,17 +84,49 @@ export async function openAgentTab(
       name: agentTabName(agent, run.board?.units ?? []),
       profile: result.profile,
       cwd: result.cwd,
-      order: project.terminals.length,
+      order: VIEWER_ORDER_BASE + project.terminals.length,
       ephemeral: true
     }
-    state.addTerminal(projectId, terminal, { activate })
     state.registerTmAgentTab(terminalId, ref)
+    state.addTerminal(projectId, terminal)
+    showStrip()
     return terminalId
   } catch (error) {
     console.error('Ajan terminali açılamadı:', error)
     return null
   } finally {
     pendingAgentKeys.delete(key)
+  }
+}
+
+/** İzleme terminalini kapatır; o an görünüyorsa ana sekmeye döner. Ajan çalışmaya devam eder. */
+export function closeAgentTab(terminalId: string): void {
+  const state = useWorkspaceStore.getState()
+  const ref = state.tmAgentTabByTerminalId[terminalId]
+  const project = state.projects.find((item) =>
+    item.terminals.some((terminal) => terminal.id === terminalId)
+  )
+  if (!project) {
+    return
+  }
+  const run = state.tmRuns.find((item) => item.runId === ref?.runId)
+  const parentId = run ? parentTerminalId(run, project.terminals) : null
+  if (parentId && state.activeTerminalByProjectId[project.id] === terminalId) {
+    state.setActiveTerminal(project.id, parentId)
+  }
+  state.removeTerminal(project.id, terminalId)
+  void window.agentdeck
+    .killTerminal({ terminalId })
+    .catch((error) => console.error('Ajan terminali kapatılamadı:', error))
+}
+
+/** Koşu bitince o koşunun bütün izleme terminallerini kaldırır. */
+export function closeRunAgentTabs(runId: string): void {
+  const tabs = useWorkspaceStore.getState().tmAgentTabByTerminalId
+  for (const [terminalId, ref] of Object.entries(tabs)) {
+    if (ref.runId === runId) {
+      closeAgentTab(terminalId)
+    }
   }
 }
 
@@ -106,7 +149,7 @@ export async function openNewRunTerminal(projectId: string): Promise<void> {
       name: result.name || 'Yeni run',
       profile: result.profile,
       cwd: result.cwd,
-      order: project.terminals.length
+      order: nextTerminalOrder(project.terminals)
     }
     state.addTerminal(projectId, terminal)
     state.setViewMode(projectId, 'terminals')

@@ -1,5 +1,15 @@
+import { useMemo } from 'react'
 import type { Project, Terminal } from '../global'
+import { openAgentTab } from '../hooks/useTmBoardActions'
 import { useWorkspaceStore } from '../store/workspace'
+import {
+  buildAgentHosts,
+  currentHost,
+  mainTerminals,
+  preferredItem,
+  type AgentHost
+} from '../tmAgentStrip'
+import { AgentStrip } from './AgentStrip'
 import { TerminalTabs } from './TerminalTabs'
 import { TerminalView } from './TerminalView'
 
@@ -24,7 +34,17 @@ export function TerminalWorkspace(): React.JSX.Element {
   const setActiveTerminal = useWorkspaceStore((state) => state.setActiveTerminal)
   const removeTerminal = useWorkspaceStore((state) => state.removeTerminal)
 
+  const tmRuns = useWorkspaceStore((state) => state.tmRuns)
+  const tmAgentTabByTerminalId = useWorkspaceStore((state) => state.tmAgentTabByTerminalId)
+  const tmOpenHosts = useWorkspaceStore((state) => state.tmOpenHosts)
+  const setTmHostOpen = useWorkspaceStore((state) => state.setTmHostOpen)
+
   const activeProject = projects.find((project) => project.id === activeProjectId)
+  const hosts = useMemo(
+    () =>
+      activeProject ? buildAgentHosts(tmRuns, projects, activeProject, tmAgentTabByTerminalId) : [],
+    [tmRuns, projects, activeProject, tmAgentTabByTerminalId]
+  )
 
   const closeTerminal = async (projectId: string, terminalId: string): Promise<void> => {
     try {
@@ -55,11 +75,48 @@ export function TerminalWorkspace(): React.JSX.Element {
     activeProject ? activeTerminalByProjectId[activeProject.id] : undefined
   )
 
+  const shownHost = currentHost(hosts, activeTerminalId)
+  const openHost = shownHost && tmOpenHosts[shownHost.key] ? shownHost : null
+
+  const showHost = (host: AgentHost): void => {
+    if (!activeProject) {
+      return
+    }
+    if (host.terminalId) {
+      setActiveTerminal(activeProject.id, host.terminalId)
+      return
+    }
+    // Koşunun kendi terminali yok: ajanlarından biri gösterilir
+    const item = preferredItem(host)
+    const run = tmRuns.find((entry) => entry.runId === item?.runId)
+    if (item && run) {
+      void openAgentTab(activeProject.id, run, item.agent)
+    }
+  }
+
+  const toggleHost = (host: AgentHost): void => {
+    if (openHost?.key === host.key) {
+      setTmHostOpen(host.key, false)
+      if (host.terminalId) {
+        showHost(host)
+      }
+      return
+    }
+    setTmHostOpen(host.key, true)
+    if (shownHost?.key !== host.key) {
+      showHost(host)
+    }
+  }
+
   return (
     <section className="terminal-workspace">
       <TerminalTabs
         projectId={activeProject?.id ?? ''}
-        terminals={activeTerminals}
+        terminals={mainTerminals(activeTerminals)}
+        hosts={hosts}
+        shownHostKey={shownHost?.key ?? null}
+        openHostKey={openHost?.key ?? null}
+        onToggleHost={toggleHost}
         activeTerminalId={activeTerminalId}
         onSelect={(terminalId) => {
           if (activeProject) {
@@ -72,6 +129,14 @@ export function TerminalWorkspace(): React.JSX.Element {
           }
         }}
       />
+
+      {openHost && activeProject ? (
+        <AgentStrip
+          projectId={activeProject.id}
+          host={openHost}
+          activeTerminalId={activeTerminalId}
+        />
+      ) : null}
 
       <div className="terminal-workspace__stage">
         {projects.flatMap((project) => {

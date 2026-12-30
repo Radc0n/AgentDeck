@@ -27,7 +27,9 @@ beforeEach(() => {
     isNotesPanelOpen: false,
     viewModeByProjectId: {},
     tmAgentTabByTerminalId: {},
-    tmOpenedAgentKeys: {}
+    tmRuns: [],
+    tmOpenHosts: {},
+    tmTraceByRunId: {}
   })
 })
 
@@ -61,15 +63,13 @@ describe('geçici ajan sekmeleri kaydedilmez', () => {
     expect(lastSaved().projects[0].terminals).toEqual([])
   })
 
-  it('ajan sekmesi kapatılınca eşlemesi silinir, açılmış sayılmaya devam eder', () => {
+  it('ajan terminali kapatılınca eşlemesi silinir', () => {
     const store = useWorkspaceStore.getState()
     store.addTerminal('p1', makeTerminal('agent', true))
     store.registerTmAgentTab('agent', { runId: 'r-20260105', agent: 'api' })
     store.removeTerminal('p1', 'agent')
 
-    const state = useWorkspaceStore.getState()
-    expect(state.tmAgentTabByTerminalId).toEqual({})
-    expect(state.tmOpenedAgentKeys['r-20260105::api']).toBe(true)
+    expect(useWorkspaceStore.getState().tmAgentTabByTerminalId).toEqual({})
   })
 
   it('eski (ephemeral alanı olmayan) çalışma alanı aynen yüklenir', () => {

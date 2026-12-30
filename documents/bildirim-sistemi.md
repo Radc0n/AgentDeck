@@ -13,7 +13,9 @@ tuzaklarını kaydeder. Bildirim yolunu değiştirmeden önce burayı oku.
 |---|---|---|
 | Grok (veya diğer ajan) oturumu yeni açıldı | Yok | Yok |
 | Kullanıcı sordu, tur bitti, pencere/sekme odakta | Rozet yok | Ding |
-| Kullanıcı sordu, tur bitti, başka yere bakıyor | `needsAttention` + (pencere odakta değilse) sessiz toast | Ding |
+| Kullanıcı sordu, tur bitti, başka yere bakıyor (AgentDeck'te başka sekme dahil) | `needsAttention` + okunana kadar kalan sessiz toast | Ding |
+| Ajan yazı beklemeden devam etti (arka plan işi bitti) ve yine bitirdi | Yeni tur sayılır, yukarıdaki gibi | Ding |
+| Proje sekmesi elle "okunmadı" işaretlendi | Proje açılana / okundu yapılana kadar kalan toast; uygulama açılışında yeniden çıkar | Yok |
 | Grok seçmeli soru kartı (`ask_user_question`) veya onay bekliyor | Odaktaysa rozet yok | Ding |
 | Aynı tur için ikinci BEL / ikinci sessizlik | Yok | Yok |
 | Düz `shell` terminali BEL gönderdi | Yok | Yok |
@@ -54,7 +56,7 @@ PTY çıktısı
        darwin → playAttentionSound()   (afplay sistem sesi)
        diğer  → ringTerminal()         (renderer WAV)
   → needsAttention             macOS Dock rozeti = bekleyen ajan sayısı
-  → needsAttention + pencere odakta değil
+  → needsAttention             (needsAttention bitince toast da kapanır)
                                Electron Notification (sessiz toast, "Claude 1 · proje")
                                tıklanınca FOCUS_TERMINAL → o proje + sekme açılır
   → renderer                   ATTENTION_CHANGED → sekme/proje rozeti
@@ -91,6 +93,18 @@ yok: uzun düşünmede poll busy → idle indirmiş olabilir, spinner zaten kan�
 xterm’in TUI sorgularına otomatik cevapları (DA `c`, CPR `R`, DECRPM `$y`,
 OSC renk, DCS) `isTurnStartingInput` için yazı değildir. Sayılırsa oturum
 açılışında `hasUserEngaged` sahte yanar ve başlık spinner’ı açılışta ding üretir.
+
+### Toast'ın ekranda kalması (macOS)
+
+Toast, okunmadı işaretiyle birlikte yaşar (`src/main/attentionToasts.ts`): işaret
+sönünce `close()` edilir. Ekranda durup durmayacağını ise macOS belirler:
+Sistem Ayarları > Bildirimler > AgentDeck stili **Kalıcı** olmalı. "Geçici" ise
+banner birkaç saniyede Bildirim Merkezi'ne iner. `NSUserNotificationAlertStyle=alert`
+yalnız uygulama ilk kaydolurken varsayılanı belirler; sonradan etkisi yok
+(2026-12-30'da ölçüldü: plist `alert`, gerçek stil banner).
+
+Başlık spinner'ının başlaması (`turnStart`) yeni turdur ve bildirim kilidini açar.
+Yalnız `userInput` açsaydı arka plan işinden dönen ajanın bitişi sessiz kalırdı.
 
 macOS Electron 42+ toast `UNNotification` ister: nesne GC edilirse veya imza
 yoksa `failed` sessiz kalır. Toast nesnesi Set’te tutulur, `id` tekildir,
@@ -251,6 +265,7 @@ Kanca `AGENTDECK` ile no-op olur. Bu değişken kalkarsa dış kanca da çalar �
 | `src/main/attentionMonitor.ts` | FSM, CLI notify, odak tamamlanma |
 | `src/main/attentionMonitor.test.ts` | FSM sözleşmesi |
 | `src/main/ptyOutput.ts` | BEL / OSC 9 / 99 / 777; başlık-progress activity; başlık spinner; idle footer |
+| `src/main/attentionToasts.ts` | toast yaşam döngüsü: göster, okununca kapat, GC'den koru |
 | `src/main/attentionNotice.ts` | toast başlığı (sekme · proje), Dock rozeti metni |
 | `src/main/bellDetect.ts` | `stripRealBell` — gerçek BEL xterm’e gitmez |
 | `src/main/attentionSound.ts` | Windows PowerShell / macOS afplay ding |
@@ -303,6 +318,7 @@ uygulamada: `open -n --env AGENTDECK_TRACE_ATTENTION=/tmp/attn.log dist/mac-arm6
 | Config bozuldu | `~/.grok/config.toml` işaret / çift tablo / kuyruk silindi |
 | Rozet yanıyor ses yok | Windows PowerShell / macOS afplay yolu yok; spawn error yutuluyor |
 | Ses var rozet yok, bakıyorsun | Beklenen (`suppressNotify`) |
+| macOS toast birkaç saniyede kayboluyor | Sistem Ayarları > Bildirimler > AgentDeck stili "Kalıcı" değil |
 | macOS toast yok, ding var | İmza / UNNotification `failed`; Dock zıplaması yedek. Sistem Ayarları > Bildirimler > AgentDeck |
 | Claude / Codex tur bitince sessiz | Başlık spinner glifi değişti mi? `AGENTDECK_TRACE_ATTENTION=/tmp/attn.log` ile `notify` satırı geliyor mu? |
 | Yeni sekmede yazınca hiç bildirim yok | Günlükte o terminal için `userInput` var mı? Yoksa `useTerminalIO` odağı kaçırdı (focus olayı dinleyiciden önce) — onData'da `document.activeElement` kontrolü |

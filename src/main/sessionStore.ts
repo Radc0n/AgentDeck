@@ -192,6 +192,10 @@ function normalizeProject(value: unknown): Project | null {
     notebooks
   }
 
+  if (record.markedUnread === true) {
+    project.markedUnread = true
+  }
+
   return project
 }
 

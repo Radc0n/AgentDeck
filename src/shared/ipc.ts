@@ -3,6 +3,8 @@ import type { TerminalProfile, Workspace } from './types'
 export type AttentionState = 'idle' | 'busy' | 'needsAttention'
 
 export const IPC_CHANNELS = {
+  WINDOW_VISIBILITY: 'agentdeck:window:visibility',
+  WINDOW_GET_VISIBILITY: 'agentdeck:window:getVisibility',
   TERMINAL_CREATE: 'agentdeck:terminal:create',
   TERMINAL_WRITE: 'agentdeck:terminal:write',
   TERMINAL_RESIZE: 'agentdeck:terminal:resize',
@@ -20,14 +22,21 @@ export const IPC_CHANNELS = {
   TERMINAL_EXIT: 'agentdeck:terminal:exit',
   TERMINAL_SPAWN_ERROR: 'agentdeck:terminal:spawnError',
   TERMINAL_BELL: 'agentdeck:terminal:bell',
+  TERMINAL_REPLY_READY: 'agentdeck:terminal:reply-ready',
+  TERMINAL_SESSION_TITLE: 'agentdeck:terminal:sessionTitle',
   ATTENTION_CHANGED: 'agentdeck:attention:changed',
   FOCUS_TERMINAL: 'agentdeck:terminal:focus',
+  FOCUS_PROJECT: 'agentdeck:project:focus',
   ATTENTION_RESET_SESSION: 'agentdeck:attention:resetSession',
   ATTENTION_DISMISS_TERMINALS: 'agentdeck:attention:dismissTerminals',
   PROJECT_CHECK_PATH: 'agentdeck:project:checkPath',
   PROJECT_REVEAL_IN_FOLDER: 'agentdeck:project:revealInFolder',
   CLIPBOARD_READ: 'agentdeck:clipboard:read',
-  CLIPBOARD_WRITE: 'agentdeck:clipboard:write'
+  CLIPBOARD_WRITE: 'agentdeck:clipboard:write',
+  SLEEP_GET_STATE: 'agentdeck:sleep:getState',
+  SLEEP_SET_DISABLED: 'agentdeck:sleep:setDisabled',
+  DISPLAY_GET_AWAKE: 'agentdeck:display:getAwake',
+  DISPLAY_SET_AWAKE: 'agentdeck:display:setAwake'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -89,8 +98,23 @@ export interface FocusTerminalEvent {
   terminalId: string
 }
 
+export interface FocusProjectEvent {
+  projectId: string
+}
+
+/** Ajan turunu bitirdi ya da onay istedi; kullanıcı terminale bakıyor olsa da gönderilir. */
+export interface TerminalReplyReadyEvent {
+  terminalId: string
+}
+
 export interface TerminalBellEvent {
   terminalId: string
+}
+
+/** Claude'da `/rename` ile verilen oturum adı */
+export interface TerminalSessionTitleEvent {
+  terminalId: string
+  title: string
 }
 
 export interface TerminalSpawnErrorEvent {
@@ -123,7 +147,21 @@ export interface ClipboardReadResult {
   hasImage: boolean
 }
 
+export interface SleepState {
+  /** Yalnızca macOS'ta true. */
+  supported: boolean
+  /** true: Mac kapak kapalıyken de uyumuyor. */
+  sleepDisabled: boolean
+}
+
+export interface SetSleepDisabledResult extends SleepState {
+  /** Ayar değişmediyse kullanıcıya gösterilecek açıklama. */
+  error?: string
+}
+
 export interface AgentDeckAPI {
+  getWindowVisibility: () => Promise<boolean>
+  onWindowVisibility: (callback: (visible: boolean) => void) => Unsubscribe
   createTerminal: (request: CreateTerminalRequest) => Promise<CreateTerminalResult>
   writeTerminal: (request: TerminalWriteRequest) => Promise<void>
   resizeTerminal: (request: TerminalResizeRequest) => Promise<void>
@@ -143,10 +181,17 @@ export interface AgentDeckAPI {
   revealProjectInFolder: (path: string) => Promise<void>
   readClipboard: () => Promise<ClipboardReadResult>
   writeClipboard: (request: ClipboardWriteRequest) => Promise<void>
+  getSleepState: () => Promise<SleepState>
+  setSleepDisabled: (disabled: boolean) => Promise<SetSleepDisabledResult>
+  getDisplayAwake: () => Promise<boolean>
+  setDisplayAwake: (enabled: boolean) => Promise<boolean>
   onTerminalData: (callback: (event: TerminalDataEvent) => void) => Unsubscribe
   onTerminalExit: (callback: (event: TerminalExitEvent) => void) => Unsubscribe
   onTerminalSpawnError: (callback: (event: TerminalSpawnErrorEvent) => void) => Unsubscribe
   onTerminalBell: (callback: (event: TerminalBellEvent) => void) => Unsubscribe
+  onTerminalReplyReady: (callback: (event: TerminalReplyReadyEvent) => void) => Unsubscribe
+  onTerminalSessionTitle: (callback: (event: TerminalSessionTitleEvent) => void) => Unsubscribe
   onAttentionChanged: (callback: (event: AttentionChangedEvent) => void) => Unsubscribe
   onFocusTerminal: (callback: (event: FocusTerminalEvent) => void) => Unsubscribe
+  onFocusProject: (callback: (event: FocusProjectEvent) => void) => Unsubscribe
 }

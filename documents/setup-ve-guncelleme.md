@@ -232,7 +232,8 @@ open dist/mac-arm64/AgentDeck.app
 ```
 
 `dist:mac` electron-builder fuse'larini uyguladiktan sonra
-`scripts/codesign-mac-adhoc.sh` ile ad-hoc imzalar. Imza yoksa macOS uygulamayi
+`scripts/codesign-mac-adhoc.sh` ile imzalar: Apple Development sertifikasi varsa
+onunla (macOS izinleri build'ler arasinda korunur), yoksa ad-hoc. Imza yoksa macOS uygulamayi
 `SIGKILL (Code Signature Invalid)` ile oldurur.
 
 Fuse dogrulama:

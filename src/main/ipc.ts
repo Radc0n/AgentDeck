@@ -1,10 +1,10 @@
 import {
   app,
   BrowserWindow,
-  Notification,
   clipboard,
   dialog,
   ipcMain,
+  powerSaveBlocker,
   shell,
   type IpcMainInvokeEvent,
   type WebContents
@@ -23,10 +23,13 @@ import {
   type ClipboardReadResult,
   type CreateTerminalRequest,
   type CreateTerminalResult,
+  type FocusProjectEvent,
   type FocusTerminalEvent,
   type TerminalBellEvent,
+  type TerminalReplyReadyEvent,
   type TerminalDataEvent,
   type TerminalExitEvent,
+  type TerminalSessionTitleEvent,
   type TerminalSpawnErrorEvent
 } from '../shared/ipc'
 import type { TerminalProfile, Workspace } from '../shared/types'
@@ -54,12 +57,22 @@ import {
   validateTerminalResizeRequest,
   validateTerminalWriteRequest,
   validateWorkspace,
+  validatePowerToggle,
   validateTmOpenAgentTerminalRequest,
   validateTmNewRunTerminalRequest
 } from './ipcValidation'
 import { playAttentionSound } from './attentionSound'
+import { ClaudeTitleSync } from './claudeTitleSync'
+import { createDisplayAwake } from './displayAwake'
+import { readSleepState, setSleepDisabled } from './sleepControl'
 import { ensureGrokNotificationConfig } from './grokNotifications'
-import { buildAttentionNotice, dockBadgeText, type TerminalLabel } from './attentionNotice'
+import {
+  buildAttentionNotice,
+  buildMarkedUnreadNotice,
+  dockBadgeText,
+  type TerminalLabel
+} from './attentionNotice'
+import { AttentionToasts } from './attentionToasts'
 import { resolveProfile } from './profiles'
 import * as ptyManager from './ptyManager'
 import { loadWorkspace, saveWorkspace } from './sessionStore'
@@ -75,13 +88,7 @@ const terminalProfiles = new Map<string, TerminalProfile>()
 const terminalLabels = new Map<string, { label?: string; projectName?: string }>()
 // Pencere başlığında ajan spinner'ı dönüyor mu (Claude / Codex / Grok tur sinyali).
 const titleSpinning = new Map<string, boolean>()
-// Bildirim gösterilmiş terminaller. Kullanıcı o terminale bakana (focus/userInput)
-// kadar aynı terminal için tekrar bildirim göstermeyiz — bell akışı (\x07) sık geldiğinde
-// oluşan spam'i önler.
-const notifiedTerminals = new Set<string>()
-/** macOS UNNotification nesnesi GC olursa toast sessizce düşer; referansı tut. */
-const liveNotifications = new Set<Notification>()
-let notificationSeq = 0
+const toasts = new AttentionToasts(traceAttention)
 const lastCompletionSoundAt = new Map<string, number>()
 const COMPLETION_SOUND_GAP_MS = 1_500
 const attachedTerminals = new Set<string>()
@@ -91,6 +98,23 @@ const terminalOutputBuffers = new Map<string, string>()
 const MAX_TERMINAL_BUFFER_CHARS = 512_000
 let attentionTimer: ReturnType<typeof setInterval> | null = null
 let ptyCallbacksRegistered = false
+
+export const displayAwake = createDisplayAwake(
+  () => join(app.getPath('userData'), 'power-settings.json'),
+  {
+    start: () => powerSaveBlocker.start('prevent-display-sleep'),
+    stop: (id) => powerSaveBlocker.stop(id)
+  }
+)
+
+const claudeTitleSync = new ClaudeTitleSync(
+  () => join(app.getPath('userData'), 'claude-title-sync'),
+  (terminalId, title) => {
+    terminalLabels.set(terminalId, { ...terminalLabels.get(terminalId), label: title })
+    const payload: TerminalSessionTitleEvent = { terminalId, title }
+    sendToRenderer(IPC_CHANNELS.TERMINAL_SESSION_TITLE, payload)
+  }
+)
 
 export function trustRenderer(webContents: WebContents): void {
   const rendererId = webContents.id
@@ -198,7 +222,7 @@ function updateDockBadge(): void {
   traceAttention(`dock badge="${app.dock.getBadge()}"`)
 }
 
-function focusTerminalFromNotification(terminalId: string): void {
+function bringWindowToFront(): void {
   const window = BrowserWindow.getAllWindows()[0]
   if (!window || window.isDestroyed()) {
     return
@@ -208,6 +232,16 @@ function focusTerminalFromNotification(terminalId: string): void {
   }
   window.show()
   window.focus()
+}
+
+function focusProjectFromNotification(projectId: string): void {
+  bringWindowToFront()
+  const payload: FocusProjectEvent = { projectId }
+  sendToRenderer(IPC_CHANNELS.FOCUS_PROJECT, payload)
+}
+
+function focusTerminalFromNotification(terminalId: string): void {
+  bringWindowToFront()
   const payload: FocusTerminalEvent = { terminalId }
   sendToRenderer(IPC_CHANNELS.FOCUS_TERMINAL, payload)
 }
@@ -219,73 +253,56 @@ function focusTerminalFromNotification(terminalId: string): void {
  * bildirilen ve hâlâ bakılmamış terminale odaklanırız.
  */
 export function focusFromSecondInstance(): void {
-  const window = BrowserWindow.getAllWindows()[0]
-  if (!window || window.isDestroyed()) {
-    return
+  const lastKey = toasts.keys().at(-1)
+  traceAttention(`second-instance: lastToast=${lastKey ?? '-'}`)
+  if (lastKey?.startsWith(terminalToastKey(''))) {
+    focusTerminalFromNotification(lastKey.slice(terminalToastKey('').length))
+  } else if (lastKey?.startsWith(projectToastKey(''))) {
+    focusProjectFromNotification(lastKey.slice(projectToastKey('').length))
+  } else {
+    bringWindowToFront()
   }
-  const lastNotified = [...notifiedTerminals].at(-1)
-  traceAttention(`second-instance: lastNotified=${lastNotified?.slice(0, 8) ?? '-'}`)
-  if (lastNotified) {
-    focusTerminalFromNotification(lastNotified)
-    return
-  }
-  if (window.isMinimized()) {
-    window.restore()
-  }
-  window.show()
-  window.focus()
 }
 
-function maybeNotifyAttention(terminalId: string): void {
-  // Pencere odaktaysa kullanıcı zaten uygulamaya bakıyor; in-app glow yeterli.
-  if (isWindowFocused()) {
-    return
-  }
+const terminalToastKey = (terminalId: string): string => `terminal:${terminalId}`
+const projectToastKey = (projectId: string): string => `project:${projectId}`
 
-  // Bu terminal için zaten bildirim gösterildiyse, kullanıcı ona bakana (focus/userInput)
-  // kadar tekrar gösterme.
-  if (notifiedTerminals.has(terminalId)) {
-    return
-  }
-  notifiedTerminals.add(terminalId)
-
-  // Electron 42+ macOS toast imza ister ve failed olayı yutulursa ding dışında
-  // hiçbir şey görünmez. Dock zıplaması imzasız/ad-hoc build'de yedek.
+/**
+ * Toast, sekmedeki okunmadı işaretiyle birlikte yaşar: işaret yanınca açılır,
+ * sönünce kapanır. Pencere odakta olsa da gösterilir; kullanıcı o terminale
+ * bakıyorsa zaten needsAttention'a geçilmez.
+ */
+function showTerminalToast(terminalId: string): void {
+  // Toast gösterilemezse Dock zıplaması yedek.
   bounceDockIfBackground()
-
-  if (!Notification.isSupported()) {
-    return
-  }
-
-  notificationSeq += 1
   const profile = terminalProfiles.get(terminalId)
-  const { title, body } = buildAttentionNotice(
-    profile ? { profile, ...terminalLabels.get(terminalId) } : undefined
+  toasts.show(
+    terminalToastKey(terminalId),
+    buildAttentionNotice(profile ? { profile, ...terminalLabels.get(terminalId) } : undefined),
+    {
+      onClick: () => {
+        focusTerminalFromNotification(terminalId)
+        dismissAttentionForTerminals([terminalId])
+      },
+      onFailed: bounceDockIfBackground
+    }
   )
-  const notification = new Notification({
-    id: `agentdeck-${terminalId}-${notificationSeq}`,
-    title,
-    body,
-    silent: true
-  })
-  liveNotifications.add(notification)
-  const release = (): void => {
-    liveNotifications.delete(notification)
+}
+
+/** Elle "okunmadı" işaretlenen projelerin toast'larını kayıtlı duruma eşitler. */
+function syncMarkedUnreadToasts(workspace: Workspace): void {
+  const marked = workspace.projects.filter((project) => project.markedUnread === true)
+  const wanted = new Set(marked.map((project) => projectToastKey(project.id)))
+  for (const key of toasts.keys()) {
+    if (key.startsWith(projectToastKey('')) && !wanted.has(key)) {
+      toasts.clear(key)
+    }
   }
-  notification.once('close', release)
-  notification.once('show', () => {
-    traceAttention(`toast show: ${title}`)
-  })
-  notification.once('failed', (_event, error) => {
-    traceAttention(`toast failed: ${error}`)
-    release()
-    bounceDockIfBackground()
-  })
-  notification.once('click', () => {
-    traceAttention(`toast click: ${terminalId.slice(0, 8)}`)
-    focusTerminalFromNotification(terminalId)
-  })
-  notification.show()
+  for (const project of marked) {
+    toasts.show(projectToastKey(project.id), buildMarkedUnreadNotice(project.name), {
+      onClick: () => focusProjectFromNotification(project.id)
+    })
+  }
 }
 
 function applyAgentNotify(terminalId: string): void {
@@ -299,6 +316,8 @@ function applyAgentNotify(terminalId: string): void {
   })
   updateAttentionState(terminalId, next)
   if (ring) {
+    const payload: TerminalReplyReadyEvent = { terminalId }
+    sendToRenderer(IPC_CHANNELS.TERMINAL_REPLY_READY, payload)
     playCompletionSound(terminalId)
   }
 }
@@ -325,11 +344,7 @@ function dismissAttentionForTerminals(terminalIds: string[]): void {
   }
 }
 
-function updateAttentionState(
-  terminalId: string,
-  next: AttentionContext,
-  options: { notify?: boolean } = {}
-): void {
+function updateAttentionState(terminalId: string, next: AttentionContext): void {
   const previous = attentionByTerminal.get(terminalId)
   attentionByTerminal.set(terminalId, next)
   if (process.env.AGENTDECK_TRACE_ATTENTION && previous?.state !== next.state) {
@@ -340,8 +355,10 @@ function updateAttentionState(
     emitAttentionChanged({ terminalId, state: next.state })
     updateDockBadge()
 
-    if (next.state === 'needsAttention' && options.notify !== false) {
-      maybeNotifyAttention(terminalId)
+    if (next.state === 'needsAttention') {
+      showTerminalToast(terminalId)
+    } else {
+      toasts.clear(terminalToastKey(terminalId))
     }
   }
 }
@@ -391,12 +408,6 @@ function handleAttentionEvent(terminalId: string, event: AttentionEvent): void {
   if (process.env.AGENTDECK_TRACE_ATTENTION && event !== 'output' && event !== 'activity') {
     traceAttention(`${terminalId.slice(0, 8)} event=${event} profile=${terminalProfiles.get(terminalId)}`)
   }
-  // Kullanıcı terminale baktığında/yazdığında "bildirildi" işaretini temizle —
-  // sonraki gerçek dikkat olayında yeniden bildirilebilsin.
-  if (event === 'focus' || event === 'userInput') {
-    notifiedTerminals.delete(terminalId)
-  }
-
   const current = attentionByTerminal.get(terminalId) ?? createAttentionContext()
   const next = applyAttentionEvent(current, event, Date.now())
   updateAttentionState(terminalId, next)
@@ -417,6 +428,8 @@ function ensurePtyCallbacks(): void {
 
     // Viewer output is displayed and buffered, but never enters attention handling.
     if (tmViewerTerminals.has(terminalId)) return
+
+    claudeTitleSync.handleOutput(terminalId, data)
 
     const kind = classifyPtyOutput(data)
     if (kind === 'notify' && isAgentTerminal(terminalId)) {
@@ -439,14 +452,21 @@ function ensurePtyCallbacks(): void {
     }
 
     if (isAgentTerminal(terminalId)) {
-      const { spinning, completed } = advanceTitleSpinner(
-        titleSpinning.get(terminalId) ?? false,
-        data
-      )
+      const wasSpinning = titleSpinning.get(terminalId) ?? false
+      const { spinning, completed } = advanceTitleSpinner(wasSpinning, data)
       titleSpinning.set(terminalId, spinning)
+      if (completed && !wasSpinning) {
+        // Tur tek parçada başlayıp bitti
+        handleAttentionEvent(terminalId, 'turnStart')
+      }
       const current = attentionByTerminal.get(terminalId)
       if (completed && current && shouldNotifyTitleComplete(current)) {
         applyAgentNotify(terminalId)
+      }
+      if (spinning && (!wasSpinning || completed)) {
+        handleAttentionEvent(terminalId, 'turnStart')
+      } else if (completed) {
+        handleAttentionEvent(terminalId, 'turnEnd')
       }
     }
   })
@@ -456,8 +476,9 @@ function ensurePtyCallbacks(): void {
     attentionByTerminal.delete(terminalId)
     terminalProfiles.delete(terminalId)
     terminalLabels.delete(terminalId)
+    claudeTitleSync.forget(terminalId)
     titleSpinning.delete(terminalId)
-    notifiedTerminals.delete(terminalId)
+    toasts.clear(terminalToastKey(terminalId))
     updateDockBadge()
     lastCompletionSoundAt.delete(terminalId)
     if (focusedTerminalId === terminalId) {
@@ -516,7 +537,9 @@ function spawnTerminalFromRequest(request: CreateTerminalRequest): void {
 
   const spec = resolveProfile(request.profile, {
     cwd: request.cwd,
-    command: request.command
+    command: request.command,
+    claudeSettingsPath:
+      request.profile === 'claude' ? claudeTitleSync.prepare(request.id) : null
   })
   ptyManager.spawnTerminal(request.id, spec)
   attentionByTerminal.set(request.id, createAttentionContext())
@@ -592,6 +615,10 @@ function queueTmCommand(terminalId: string): () => void {
 }
 
 export function registerIpcHandlers(): void {
+  secureHandle(IPC_CHANNELS.WINDOW_GET_VISIBILITY, (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    return !!window && window.isVisible() && !window.isMinimized()
+  })
   ensurePtyCallbacks()
   startAttentionPolling()
 
@@ -722,6 +749,7 @@ export function registerIpcHandlers(): void {
       return
     }
     terminalLabels.set(request.terminalId, { ...current, label: request.label })
+    claudeTitleSync.setTitle(request.terminalId, request.label)
   })
 
   secureHandle(IPC_CHANNELS.TERMINAL_KILL, (_event, rawRequest: unknown): void => {
@@ -736,8 +764,9 @@ export function registerIpcHandlers(): void {
       attentionByTerminal.delete(request.terminalId)
       terminalProfiles.delete(request.terminalId)
       terminalLabels.delete(request.terminalId)
+      claudeTitleSync.forget(request.terminalId)
       titleSpinning.delete(request.terminalId)
-      notifiedTerminals.delete(request.terminalId)
+      toasts.clear(terminalToastKey(request.terminalId))
       updateDockBadge()
       if (focusedTerminalId === request.terminalId) {
         focusedTerminalId = null
@@ -805,7 +834,9 @@ export function registerIpcHandlers(): void {
 
   secureHandle(IPC_CHANNELS.WORKSPACE_LOAD, (): Workspace => {
     try {
-      return loadWorkspace()
+      const workspace = loadWorkspace()
+      syncMarkedUnreadToasts(workspace)
+      return workspace
     } catch (error) {
       throw new Error(toErrorMessage(error, 'Oturum yüklenemedi.'))
     }
@@ -815,10 +846,23 @@ export function registerIpcHandlers(): void {
     const workspace = validateWorkspace(rawWorkspace)
     try {
       saveWorkspace(workspace)
+      syncMarkedUnreadToasts(workspace)
     } catch (error) {
       throw new Error(toErrorMessage(error, 'Oturum kaydedilemedi.'))
     }
   })
+
+  secureHandle(IPC_CHANNELS.SLEEP_GET_STATE, () => readSleepState())
+
+  secureHandle(IPC_CHANNELS.SLEEP_SET_DISABLED, (_event, rawDisabled: unknown) =>
+    setSleepDisabled(validatePowerToggle(rawDisabled))
+  )
+
+  secureHandle(IPC_CHANNELS.DISPLAY_GET_AWAKE, () => displayAwake.isEnabled())
+
+  secureHandle(IPC_CHANNELS.DISPLAY_SET_AWAKE, (_event, rawEnabled: unknown) =>
+    displayAwake.setEnabled(validatePowerToggle(rawEnabled))
+  )
 
   secureHandle(IPC_CHANNELS.PROJECT_ADD, async (): Promise<AddProjectResult> => {
     const parentWindow = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]

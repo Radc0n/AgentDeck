@@ -126,3 +126,9 @@ describe('başlık spinner', () => {
     })
   })
 })
+
+it('izin sorusunu biten yanıttan ayrı tanır', () => {
+  expect(looksLikeBlockingPrompt('Yes, allow access')).toBe(true)
+  expect(looksLikeBlockingPrompt('Type your answer here')).toBe(true)
+  expect(looksLikeBlockingPrompt('All tests passed. Work completed.')).toBe(false)
+})

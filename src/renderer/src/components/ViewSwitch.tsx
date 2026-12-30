@@ -1,20 +1,27 @@
+import { useSceneStore } from '../store/scene'
 import { useWorkspaceStore } from '../store/workspace'
 import { activeRunBadge, type BoardViewMode } from '../tmBoardModel'
 
-const OPTIONS: { mode: BoardViewMode; label: string }[] = [
-  { mode: 'terminals', label: 'Terminaller' },
-  { mode: 'board', label: 'Board' }
+type ViewOption = BoardViewMode | 'scene'
+
+const OPTIONS: { mode: ViewOption; label: string; title: string }[] = [
+  { mode: 'terminals', label: 'Terminaller', title: 'Terminal sekmeleri' },
+  { mode: 'board', label: 'Board', title: 'terminal_manager board' },
+  { mode: 'scene', label: 'Sahne', title: 'Büyük gösteri, köşede küçük terminal' }
 ]
 
-/** Etkin proje için "Terminaller | Board" segmentli anahtar. */
+/** "Terminaller | Board | Sahne" anahtarı. Board projeye, Sahne bütün pencereye aittir. */
 export function ViewSwitch(): React.JSX.Element {
   const activeProject = useWorkspaceStore((state) => state.getActiveProject())
   const viewModeByProjectId = useWorkspaceStore((state) => state.viewModeByProjectId)
   const setViewMode = useWorkspaceStore((state) => state.setViewMode)
   const tmRuns = useWorkspaceStore((state) => state.tmRuns)
   const projects = useWorkspaceStore((state) => state.projects)
+  const sceneEnabled = useSceneStore((state) => state.enabled)
+  const setSceneEnabled = useSceneStore((state) => state.setEnabled)
 
-  const mode = activeProject ? (viewModeByProjectId[activeProject.id] ?? 'terminals') : 'terminals'
+  const isBoard = activeProject ? viewModeByProjectId[activeProject.id] === 'board' : false
+  const mode: ViewOption = isBoard ? 'board' : sceneEnabled ? 'scene' : 'terminals'
   const badge = activeProject ? activeRunBadge(tmRuns, projects, activeProject.id) : null
 
   return (
@@ -33,14 +40,18 @@ export function ViewSwitch(): React.JSX.Element {
             title={
               showBadge
                 ? `Aktif run · ${badge.running} ajan çalışıyor`
-                : option.mode === 'board'
-                  ? 'terminal_manager board'
-                  : 'Terminal sekmeleri'
+                : option.title
             }
             onClick={() => {
-              if (activeProject) {
-                setViewMode(activeProject.id, option.mode)
+              if (!activeProject) {
+                return
               }
+              if (option.mode === 'board') {
+                setViewMode(activeProject.id, 'board')
+                return
+              }
+              setViewMode(activeProject.id, 'terminals')
+              setSceneEnabled(option.mode === 'scene')
             }}
           >
             {option.label}

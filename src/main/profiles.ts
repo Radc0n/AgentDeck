@@ -5,6 +5,8 @@ import type { TerminalProfile } from '../shared/types'
 export interface ResolveProfileOptions {
   cwd: string
   command?: string
+  /** Claude'a `--settings` ile verilecek dosya (sekme adı eşitlemesi, yalnızca Unix) */
+  claudeSettingsPath?: string | null
   platform?: NodeJS.Platform
 }
 
@@ -78,7 +80,13 @@ export function resolveProfile(
       return runThroughShell(platform, cwd, 'grok')
 
     case 'claude':
-      return runThroughShell(platform, cwd, 'claude')
+      return runThroughShell(
+        platform,
+        cwd,
+        opts.claudeSettingsPath && platform !== 'win32'
+          ? `claude --settings '${opts.claudeSettingsPath.replace(/'/g, `'\\''`)}'`
+          : 'claude'
+      )
 
     case 'cursor':
       return runThroughShell(platform, cwd, 'cursor-agent')

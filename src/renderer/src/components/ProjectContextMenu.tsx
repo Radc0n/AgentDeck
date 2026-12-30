@@ -3,9 +3,11 @@ import type { Project } from '../global'
 
 interface ProjectContextMenuProps {
   project: Project
+  hasUnread: boolean
   x: number
   y: number
   onClose: () => void
+  onToggleUnread: () => void
   onTogglePin: () => void
   onToggleOther: () => void
   onRevealInFolder: () => void
@@ -15,9 +17,11 @@ interface ProjectContextMenuProps {
 
 export function ProjectContextMenu({
   project,
+  hasUnread,
   x,
   y,
   onClose,
+  onToggleUnread,
   onTogglePin,
   onToggleOther,
   onRevealInFolder,
@@ -80,6 +84,17 @@ export function ProjectContextMenu({
       aria-label={`${project.name} proje menüsü`}
       style={{ left: x, top: y }}
     >
+      <button
+        type="button"
+        role="menuitem"
+        className="project-context-menu__item"
+        onClick={() => {
+          onToggleUnread()
+          onClose()
+        }}
+      >
+        {hasUnread ? 'Okundu olarak işaretle' : 'Okunmadı olarak işaretle'}
+      </button>
       <button
         type="button"
         role="menuitem"

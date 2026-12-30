@@ -38,8 +38,20 @@ npm run dist:mac
 open dist/mac-arm64/AgentDeck.app
 ```
 
-`dist:mac` electron-builder fuse'larından sonra ad-hoc codesign uygular. Fuse
+`dist:mac` electron-builder fuse'larından sonra uygulamayı imzalar (varsa Apple
+Development sertifikasıyla, yoksa ad-hoc). Fuse
 imzayı bozduğu için bu adım olmadan macOS uygulamayı SIGKILL ile öldürür.
+
+## Kapak kapalıyken uyanık kalma (macOS)
+
+Bu ayar ilk kullanımda yönetici şifresi ister ve `/etc/sudoers.d/agentdeck-sleep` dosyasını
+yazar. Dosya, kullanıcının yalnızca `pmset -a disablesleep 0` ve `1` komutlarını şifresiz
+çalıştırmasına izin verir. Uygulamayı silmek bu dosyayı ve ayarı geri almaz; kaldırmak için:
+
+```bash
+sudo pmset -a disablesleep 0
+sudo rm /etc/sudoers.d/agentdeck-sleep
+```
 
 ## Geliştirme
 
@@ -57,3 +69,9 @@ npm test           # testler (vitest)
   ve kod imzalama sertifikası
 - [`documents/bildirim-sistemi.md`](documents/bildirim-sistemi.md) — tamamlanma ding'i,
   Grok kancası, Windows/macOS ses yolları
+
+## Lisans ve markalar
+
+Kod [MIT lisansı](LICENSE) ile dağıtılır. Claude, Codex, Cursor, Grok, Antigravity, OpenCode
+ve diğer ürün adları ile logoları sahiplerinin markalarıdır ve MIT lisansının kapsamında
+değildir. AgentDeck bu şirketlerle bağlantılı değildir.

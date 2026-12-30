@@ -67,6 +67,8 @@ export interface TmRegistryEntry {
   ended_at: TmIsoTime | null
   /** PID of the manager (Claude Code) process, or null if not given. */
   manager_pid?: number | null
+  /** AgentDeck terminal the manager runs in ($AGENTDECK_TERMINAL_ID), null when started elsewhere. */
+  terminal_id?: string | null
   /** Where `claude -p` agents write transcripts ($CLAUDE_CONFIG_DIR or ~/.claude, realpath). */
   claude_config_dir: string
   /** Absolute path of run_agent.py used for `watch`; fallback ~/.claude/skills/terminal_manager/run_agent.py. */

@@ -26,7 +26,11 @@ export const DEFAULT_TERMINAL_THEME: ITheme = {
   brightWhite: '#f2f2f2'
 }
 
+/** Sahne modunda köşeye alınan terminalin yazı boyutu */
+export const DOCKED_FONT_SIZE = 11
+
 export const DEFAULT_XTERM_OPTIONS = {
+  allowTransparency: true,
   cursorBlink: true,
   scrollback: 5000,
   fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace',
@@ -36,3 +40,9 @@ export const DEFAULT_XTERM_OPTIONS = {
   minimumContrastRatio: 1,
   theme: DEFAULT_TERMINAL_THEME
 } as const
+
+/** Geometriyi değiştirmeden canvas arkasını görünür kılar. */
+export const DOCKED_TERMINAL_THEME: ITheme = {
+  ...DEFAULT_TERMINAL_THEME,
+  background: '#00000000'
+}

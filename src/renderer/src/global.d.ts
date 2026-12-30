@@ -45,6 +45,8 @@ export interface Project {
   pinned?: boolean
   /** true ise üst çubukta değil, "Diğer" rafında tutulur */
   other?: boolean
+  /** Kullanıcı elle "okunmadı" işaretledi; proje açılınca kalkar */
+  markedUnread?: boolean
   notes?: string
   notebooks?: Notebook[]
 }
@@ -108,8 +110,17 @@ export interface AttentionChangedEvent {
   state: AttentionState
 }
 
+export interface TerminalReplyReadyEvent {
+  terminalId: string
+}
+
 export interface TerminalBellEvent {
   terminalId: string
+}
+
+export interface TerminalSessionTitleEvent {
+  terminalId: string
+  title: string
 }
 
 export interface TerminalSpawnErrorEvent {
@@ -141,7 +152,25 @@ export interface FocusTerminalEvent {
   terminalId: string
 }
 
+export interface FocusProjectEvent {
+  projectId: string
+}
+
+export interface SleepState {
+  /** Yalnızca macOS'ta true. */
+  supported: boolean
+  /** true: Mac kapak kapalıyken de uyumuyor. */
+  sleepDisabled: boolean
+}
+
+export interface SetSleepDisabledResult extends SleepState {
+  /** Ayar değişmediyse kullanıcıya gösterilecek açıklama. */
+  error?: string
+}
+
 export interface AgentDeckBridge {
+  getWindowVisibility: () => Promise<boolean>
+  onWindowVisibility: (callback: (visible: boolean) => void) => Unsubscribe
   createTerminal: (request: CreateTerminalRequest) => Promise<CreateTerminalResult>
   writeTerminal: (request: TerminalWriteRequest) => Promise<void>
   resizeTerminal: (request: TerminalResizeRequest) => Promise<void>
@@ -161,12 +190,19 @@ export interface AgentDeckBridge {
   revealProjectInFolder: (path: string) => Promise<void>
   readClipboard: () => Promise<ClipboardReadResult>
   writeClipboard: (request: ClipboardWriteRequest) => Promise<void>
+  getSleepState: () => Promise<SleepState>
+  setSleepDisabled: (disabled: boolean) => Promise<SetSleepDisabledResult>
+  getDisplayAwake: () => Promise<boolean>
+  setDisplayAwake: (enabled: boolean) => Promise<boolean>
   onTerminalData: (callback: (event: TerminalDataEvent) => void) => Unsubscribe
   onTerminalExit: (callback: (event: TerminalExitEvent) => void) => Unsubscribe
   onTerminalSpawnError: (callback: (event: TerminalSpawnErrorEvent) => void) => Unsubscribe
   onTerminalBell: (callback: (event: TerminalBellEvent) => void) => Unsubscribe
+  onTerminalReplyReady: (callback: (event: TerminalReplyReadyEvent) => void) => Unsubscribe
+  onTerminalSessionTitle: (callback: (event: TerminalSessionTitleEvent) => void) => Unsubscribe
   onAttentionChanged: (callback: (event: AttentionChangedEvent) => void) => Unsubscribe
   onFocusTerminal: (callback: (event: FocusTerminalEvent) => void) => Unsubscribe
+  onFocusProject: (callback: (event: FocusProjectEvent) => void) => Unsubscribe
 }
 
 declare module '*.wav?url' {

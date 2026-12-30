@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { PROFILE_OPTIONS, useAddTerminal } from '../hooks/useAddTerminal'
+import { type SelectableProfile, useAddTerminal } from '../hooks/useAddTerminal'
 import { useWorkspaceStore } from '../store/workspace'
+import { ProfileMenu } from './ProfileMenu'
 
 export function AddTerminalButton(): React.JSX.Element {
   const { canAdd, isAdding, addTerminalWithProfile } = useAddTerminal()
@@ -24,7 +25,7 @@ export function AddTerminalButton(): React.JSX.Element {
     return () => window.removeEventListener('pointerdown', handlePointerDown)
   }, [open])
 
-  const handleSelectProfile = (profile: (typeof PROFILE_OPTIONS)[number]['profile']): void => {
+  const handleSelectProfile = (profile: SelectableProfile): void => {
     setOpen(false)
     // Board açıkken yeni sekme görünsün
     if (activeProjectId) {
@@ -34,7 +35,7 @@ export function AddTerminalButton(): React.JSX.Element {
   }
 
   return (
-    <div className="add-terminal" ref={rootRef}>
+    <div ref={rootRef}>
       <button
         type="button"
         className={`top-bar__icon-btn${open ? ' top-bar__icon-btn--active' : ''}`}
@@ -61,23 +62,7 @@ export function AddTerminalButton(): React.JSX.Element {
       </button>
 
       {open ? (
-        <div className="add-terminal__menu" role="menu" aria-label="Terminal profili">
-          <p className="add-terminal__menu-title">Profil seçin</p>
-          <div className="add-terminal__menu-options">
-            {PROFILE_OPTIONS.map((option) => (
-              <button
-                key={option.profile}
-                type="button"
-                role="menuitem"
-                className="btn btn--profile"
-                disabled={isAdding}
-                onClick={() => handleSelectProfile(option.profile)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <ProfileMenu align="end" disabled={isAdding} onSelect={handleSelectProfile} />
       ) : null}
     </div>
   )

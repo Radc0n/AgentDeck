@@ -288,3 +288,34 @@ describe('workspace store aktif terminal sekmeleri', () => {
     expect(useWorkspaceStore.getState().activeProjectId).toBe('p2')
   })
 })
+
+describe('workspace store okunmadı işareti', () => {
+  const isMarked = (id: string): boolean =>
+    useWorkspaceStore.getState().projects.find((p) => p.id === id)?.markedUnread === true
+
+  it('işareti koyar ve diske yazar', () => {
+    useWorkspaceStore.getState().setProjectMarkedUnread('p2', true)
+    vi.runOnlyPendingTimers()
+
+    expect(isMarked('p2')).toBe(true)
+    expect(isMarked('p1')).toBe(false)
+    const saved = saveWorkspaceMock.mock.calls.at(-1)?.[0] as { projects: Project[] }
+    expect(saved.projects.find((p) => p.id === 'p2')?.markedUnread).toBe(true)
+  })
+
+  it('proje açılınca işaret kalkar', () => {
+    useWorkspaceStore.getState().setProjectMarkedUnread('p2', true)
+    useWorkspaceStore.getState().setActiveProject('p2')
+
+    expect(isMarked('p2')).toBe(false)
+    expect(useWorkspaceStore.getState().activeProjectId).toBe('p2')
+  })
+
+  it('açık projede işaret, sekmesine yeniden tıklanınca kalkar', () => {
+    useWorkspaceStore.getState().setProjectMarkedUnread('p1', true)
+    expect(isMarked('p1')).toBe(true)
+
+    useWorkspaceStore.getState().setActiveProject('p1')
+    expect(isMarked('p1')).toBe(false)
+  })
+})

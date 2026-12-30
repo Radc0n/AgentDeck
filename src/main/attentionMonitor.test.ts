@@ -148,6 +148,7 @@ describe('attentionMonitor', () => {
 
     expect(next).toEqual({
       ...createAttentionContext(),
+      everEngaged: true,
       lastFocusAt: 2_000
     })
   })

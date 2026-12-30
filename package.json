@@ -1,6 +1,7 @@
 {
   "name": "agentdeck",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "AgentDeck — çoklu terminal masaüstü uygulaması",
   "main": "./out/main/index.js",
   "scripts": {
@@ -68,7 +69,7 @@
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "mac": {
-      "icon": "build/icon.png",
+      "icon": "build/icon-mac.png",
       "target": [
         {
           "target": "dir",

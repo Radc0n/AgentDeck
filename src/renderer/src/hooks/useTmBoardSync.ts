@@ -1,17 +1,24 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import type { TmRunView } from '../../../shared/tmBoard'
 import { useWorkspaceStore } from '../store/workspace'
-import { decideAutoOpen } from '../tmBoardModel'
-import { hasTmBoard, openAgentTab } from './useTmBoardActions'
+import { endedRunIds } from '../tmAgentStrip'
+import { closeRunAgentTabs, hasTmBoard } from './useTmBoardActions'
 
 /**
- * Main'den gelen run anlık görüntülerini store'a yazar ve aktif run'ların durum dosyası olan
- * ajanları için salt-okunur sekmeleri bir kez otomatik açar.
+ * Main'den gelen run anlık görüntülerini store'a yazar, sona eren koşunun izleme
+ * terminallerini kaldırır ve bakılan ana sekmedeki "koşu bitti" izini siler.
  */
 export function useTmBoardSync(): void {
   const setTmRuns = useWorkspaceStore((state) => state.setTmRuns)
   const tmRuns = useWorkspaceStore((state) => state.tmRuns)
-  const projects = useWorkspaceStore((state) => state.projects)
-  const tmOpenedAgentKeys = useWorkspaceStore((state) => state.tmOpenedAgentKeys)
+  const clearTmTraces = useWorkspaceStore((state) => state.clearTmTraces)
+  const visibleTerminalId = useWorkspaceStore((state) =>
+    state.viewModeByProjectId[state.activeProjectId] === 'board'
+      ? null
+      : state.getActiveTerminalId()
+  )
+  const prevRunsRef = useRef<TmRunView[]>([])
+  const prevVisibleRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!hasTmBoard()) {
@@ -39,13 +46,17 @@ export function useTmBoardSync(): void {
   }, [setTmRuns])
 
   useEffect(() => {
-    const candidates = decideAutoOpen(tmRuns, projects, new Set(Object.keys(tmOpenedAgentKeys)))
-    for (const candidate of candidates) {
-      const run = tmRuns.find((item) => item.runId === candidate.runId)
-      const agent = run?.agents.find((item) => item.name === candidate.agent)
-      if (run && agent) {
-        void openAgentTab(candidate.projectId, run, agent, false)
-      }
+    const ended = endedRunIds(prevRunsRef.current, tmRuns)
+    prevRunsRef.current = tmRuns
+    ended.forEach(closeRunAgentTabs)
+  }, [tmRuns])
+
+  // İz, sekmeye bakılıp çıkılınca silinir
+  useEffect(() => {
+    const left = prevVisibleRef.current
+    prevVisibleRef.current = visibleTerminalId
+    if (left && left !== visibleTerminalId) {
+      clearTmTraces(left)
     }
-  }, [tmRuns, projects, tmOpenedAgentKeys])
+  }, [visibleTerminalId, clearTmTraces])
 }

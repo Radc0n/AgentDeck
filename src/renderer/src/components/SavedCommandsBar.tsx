@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Terminal } from '../global'
 import { useWorkspaceStore } from '../store/workspace'
+import { nextTerminalOrder } from '../tmAgentStrip'
 
 export function SavedCommandsBar(): React.JSX.Element {
   const activeProject = useWorkspaceStore((state) => state.getActiveProject())
@@ -25,7 +26,7 @@ export function SavedCommandsBar(): React.JSX.Element {
         profile: 'custom',
         command,
         cwd: activeProject.path,
-        order: activeProject.terminals.length
+        order: nextTerminalOrder(activeProject.terminals)
       }
 
       await window.agentdeck.createTerminal({

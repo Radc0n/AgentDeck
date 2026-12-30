@@ -43,6 +43,8 @@ export interface Project {
   pinned?: boolean
   /** true ise üst çubukta değil, "Diğer" rafında tutulur */
   other?: boolean
+  /** Kullanıcı elle "okunmadı" işaretledi; proje açılınca kalkar */
+  markedUnread?: boolean
   /** @deprecated eski tek alan; yüklemede notebooks'a migrate edilir */
   notes?: string
   notebooks?: Notebook[]

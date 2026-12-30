@@ -9,14 +9,11 @@ import type {
 } from '../../shared/tmBoard'
 import type { Project } from './global'
 import {
-  AGENT_TAB_CAP,
-  agentTabKey,
   agentTabName,
   buildGantt,
   buildLanes,
   buildTicks,
   currentWave,
-  decideAutoOpen,
   formatDuration,
   formatRelativeTime,
   lastActionLine,
@@ -383,39 +380,6 @@ describe('ajan sekmeleri', () => {
     )
     expect(agentTabName(agent('api', 'running', { backend: 'codex' }))).toBe('api · codex')
     expect(agentTabName(agent('api', 'queued'))).toBe('api')
-  })
-
-  it('aktif run’da durumu olan ajanları açar; sırada olanı ve açılmışı atlar', () => {
-    const runs = [
-      run('r-20260105', '/work/app', 'active', [
-        agent('a', 'running'),
-        agent('b', 'done'),
-        agent('c', 'queued')
-      ])
-    ]
-    const opened = new Set([agentTabKey('r-20260105', 'b')])
-    expect(decideAutoOpen(runs, projects, opened)).toEqual([
-      { runId: 'r-20260105', agent: 'a', projectId: 'app' }
-    ])
-  })
-
-  it('bitmiş/bayat ya da projesiz run için açmaz', () => {
-    const runs = [
-      run('f-20260105', '/work/app', 'finished', [agent('a', 'done')]),
-      run('s-20260105', '/work/app', 'stale', [agent('a', 'done')]),
-      run('n-20260105', '/elsewhere', 'active', [agent('a', 'running')])
-    ]
-    expect(decideAutoOpen(runs, projects, new Set())).toEqual([])
-  })
-
-  it('run başına sınır: daha önce açılanlar (kapatılanlar dahil) sayılır', () => {
-    const agents = Array.from({ length: 12 }, (_, index) => agent(`a${index}`, 'running'))
-    const runs = [run('r-20260105', '/work/app', 'active', agents)]
-    expect(decideAutoOpen(runs, projects, new Set())).toHaveLength(AGENT_TAB_CAP)
-    const opened = new Set(['a0', 'a1', 'a2'].map((name) => agentTabKey('r-20260105', name)))
-    const next = decideAutoOpen(runs, projects, opened)
-    expect(next).toHaveLength(AGENT_TAB_CAP - 3)
-    expect(next[0].agent).toBe('a3')
   })
 })
 

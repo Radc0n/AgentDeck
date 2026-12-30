@@ -1,6 +1,13 @@
 export type AttentionState = 'idle' | 'busy' | 'needsAttention'
 
-export type AttentionEvent = 'output' | 'activity' | 'bell' | 'focus' | 'userInput'
+export type AttentionEvent =
+  | 'output'
+  | 'activity'
+  | 'bell'
+  | 'focus'
+  | 'userInput'
+  | 'turnStart'
+  | 'turnEnd'
 
 export interface AttentionContext {
   state: AttentionState
@@ -14,6 +21,10 @@ export interface AttentionContext {
   hasUserEngaged: boolean
   /** Bu oturumda yanıt bildirimi gösterildi mi (focus ile sıfırlanır). */
   responseNotified: boolean
+  /** Kullanıcı bu terminale en az bir kez yazdı (okundu sayılınca sıfırlanmaz). */
+  everEngaged: boolean
+  /** Başlık spinner'ı dönüyor ve bu tur henüz bildirilmedi. */
+  turnActive: boolean
   /** Son odak zamanı; sekme dönüşündeki TUI yeniden çizimini yoksaymak için. */
   lastFocusAt: number | null
 }
@@ -43,6 +54,8 @@ export function createAttentionContext(): AttentionContext {
     lastAgentOutputAt: null,
     hasUserEngaged: false,
     responseNotified: false,
+    everEngaged: false,
+    turnActive: false,
     lastFocusAt: null
   }
 }
@@ -85,7 +98,7 @@ export function shouldNotifyTitleComplete(ctx: AttentionContext): boolean {
     ctx.state !== 'needsAttention' &&
     !ctx.responseNotified &&
     ctx.hasUserEngaged &&
-    agentRespondedAfterUserInput(ctx)
+    (ctx.turnActive || agentRespondedAfterUserInput(ctx))
   )
 }
 
@@ -99,7 +112,13 @@ function inFocusCooldown(
 
 export function dismissAttention(ctx: AttentionContext): AttentionContext {
   if (ctx.state === 'needsAttention') {
-    return createAttentionContext()
+    // Ajan o sırada yeni bir tura başlamışsa o turun bitişi yine bildirilsin.
+    return {
+      ...createAttentionContext(),
+      everEngaged: ctx.everEngaged,
+      hasUserEngaged: ctx.turnActive,
+      turnActive: ctx.turnActive
+    }
   }
   return ctx
 }
@@ -158,8 +177,23 @@ export function applyAttentionEvent(
         state: 'busy',
         lastUserInputAt: now,
         hasUserEngaged: true,
+        everEngaged: true,
         responseNotified: false
       }
+
+    case 'turnStart':
+      // Ajan yazı beklemeden de devam eder (arka plan işi bitti vb.); bu yeni bir turdur.
+      // Hiç yazılmamış oturumun açılış spinner'ı sayılmaz.
+      if (!ctx.everEngaged) {
+        return ctx
+      }
+      if (ctx.state === 'needsAttention') {
+        return { ...ctx, turnActive: true }
+      }
+      return { ...ctx, hasUserEngaged: true, responseNotified: false, turnActive: true }
+
+    case 'turnEnd':
+      return ctx.turnActive ? { ...ctx, turnActive: false } : ctx
 
     case 'bell':
       return applyCliNotify(ctx).context
@@ -229,7 +263,8 @@ export function applyCliNotify(
       context: {
         ...ctx,
         state: 'idle',
-        responseNotified: true
+        responseNotified: true,
+        turnActive: false
       },
       ring: true
     }
@@ -239,7 +274,8 @@ export function applyCliNotify(
     context: {
       ...ctx,
       state: 'needsAttention',
-      responseNotified: true
+      responseNotified: true,
+      turnActive: false
     },
     ring: true
   }

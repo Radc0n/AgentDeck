@@ -223,6 +223,13 @@ export function validateClipboardWriteRequest(value: unknown): ClipboardWriteReq
   }
 }
 
+export function validatePowerToggle(value: unknown): boolean {
+  if (typeof value !== 'boolean') {
+    throw new Error('Güç ayarı geçersiz.')
+  }
+  return value
+}
+
 export function validateTmOpenAgentTerminalRequest(value: unknown): TmOpenAgentTerminalRequest {
   const request = asRecord(value, 'Terminal manager isteği')
   const terminalId = asTerminalId(request.terminalId)

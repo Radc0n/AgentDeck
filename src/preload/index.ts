@@ -7,13 +7,16 @@ import {
   type AttentionDismissRequest,
   type CreateTerminalRequest,
   type CreateTerminalResult,
+  type FocusProjectEvent,
   type FocusTerminalEvent,
   type TerminalBellEvent,
+  type TerminalReplyReadyEvent,
   type TerminalDataEvent,
   type TerminalExitEvent,
   type TerminalIdRequest,
   type TerminalRenameRequest,
   type TerminalResizeRequest,
+  type TerminalSessionTitleEvent,
   type TerminalSpawnErrorEvent,
   type TerminalWriteRequest,
   type ClipboardWriteRequest
@@ -21,6 +24,17 @@ import {
 import type { Workspace } from '../shared/types'
 
 const agentdeck: AgentDeckAPI = {
+  getWindowVisibility: async () =>
+    (await ipcRenderer.invoke(IPC_CHANNELS.WINDOW_GET_VISIBILITY)) === true,
+  onWindowVisibility: (callback) => {
+    const listener = (_event: IpcRendererEvent, payload: unknown): void => {
+      if (typeof payload === 'boolean') {
+        callback(payload)
+      }
+    }
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_VISIBILITY, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_VISIBILITY, listener)
+  },
   createTerminal: (request: CreateTerminalRequest): Promise<CreateTerminalResult> =>
     ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_CREATE, request),
 
@@ -75,6 +89,16 @@ const agentdeck: AgentDeckAPI = {
   writeClipboard: (request: ClipboardWriteRequest): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_WRITE, request),
 
+  getSleepState: () => ipcRenderer.invoke(IPC_CHANNELS.SLEEP_GET_STATE),
+
+  setSleepDisabled: (disabled: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SLEEP_SET_DISABLED, disabled),
+
+  getDisplayAwake: () => ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_GET_AWAKE),
+
+  setDisplayAwake: (enabled: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_SET_AWAKE, enabled),
+
   onTerminalData: (callback) => {
     const listener = (_event: IpcRendererEvent, payload: TerminalDataEvent): void => {
       callback(payload)
@@ -115,6 +139,26 @@ const agentdeck: AgentDeckAPI = {
     }
   },
 
+  onTerminalReplyReady: (callback) => {
+    const listener = (_event: IpcRendererEvent, payload: TerminalReplyReadyEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.TERMINAL_REPLY_READY, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_REPLY_READY, listener)
+    }
+  },
+
+  onTerminalSessionTitle: (callback) => {
+    const listener = (_event: IpcRendererEvent, payload: TerminalSessionTitleEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.TERMINAL_SESSION_TITLE, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_SESSION_TITLE, listener)
+    }
+  },
+
   onAttentionChanged: (callback) => {
     const listener = (_event: IpcRendererEvent, payload: AttentionChangedEvent): void => {
       callback(payload)
@@ -132,6 +176,16 @@ const agentdeck: AgentDeckAPI = {
     ipcRenderer.on(IPC_CHANNELS.FOCUS_TERMINAL, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.FOCUS_TERMINAL, listener)
+    }
+  },
+
+  onFocusProject: (callback) => {
+    const listener = (_event: IpcRendererEvent, payload: FocusProjectEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.FOCUS_PROJECT, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.FOCUS_PROJECT, listener)
     }
   }
 }

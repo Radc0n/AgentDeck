@@ -66,6 +66,19 @@ describe('sessionStore', () => {
     })
   })
 
+  it('elle konan okunmadı işaretini korur', () => {
+    const userDataDir = createTempUserDataDir()
+    tempDirs.push(userDataDir)
+    const project = { id: 'p', name: 'p', path: '/tmp/p', terminals: [], savedCommands: [] }
+
+    saveWorkspace(
+      { schemaVersion: 1, activeProjectId: 'p', projects: [{ ...project, markedUnread: true }] },
+      userDataDir
+    )
+
+    expect(loadWorkspace(userDataDir).projects[0].markedUnread).toBe(true)
+  })
+
   it('dosya yoksa boş varsayılan oturum döner', () => {
     const userDataDir = createTempUserDataDir()
     tempDirs.push(userDataDir)

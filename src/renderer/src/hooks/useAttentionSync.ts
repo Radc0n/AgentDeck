@@ -40,4 +40,14 @@ export function useAttentionSync(): void {
       setActiveTerminal(project.id, terminalId)
     })
   }, [])
+
+  // "Okunmadı" işaretli projenin toast'ı: projeyi açmak işareti de kaldırır.
+  useEffect(() => {
+    return window.agentdeck.onFocusProject(({ projectId }) => {
+      const { projects, setActiveProject } = useWorkspaceStore.getState()
+      if (projects.some((project) => project.id === projectId)) {
+        setActiveProject(projectId)
+      }
+    })
+  }, [])
 }
