@@ -1,6 +1,6 @@
 import { watch, existsSync, readdirSync, readFileSync, realpathSync, statSync, type FSWatcher } from 'fs'
 import { homedir } from 'os'
-import { isAbsolute, join, resolve } from 'path'
+import { isAbsolute, join, resolve, sep } from 'path'
 import type { TmAgentStatusLine, TmAgentView, TmBoardFile, TmBoardUnit, TmLastAction, TmRegistryEntry, TmRunSummary, TmRunsSnapshot, TmRunView, TmTurnEvent, TmVerdict } from '../shared/tmBoard'
 import { agentState, effectiveVerdict, extractClaude, extractCodex, parseJson, parseStatus, parseTurns, processAlive, readTail, runState, TM_AGENT_PATTERN, TM_RUN_PATTERN, turnSpans } from './tmParsing'
 
@@ -160,7 +160,7 @@ export class TmBoardWatcher {
     const previous = this.runs.get(path)
     if (previous && !this.dirty.has(path)) return previous
     this.directorySignatures.set(path, directorySignature(path))
-    for (const source of this.tailCache.keys()) if (source.startsWith(path + '/')) this.sourceDirty.add(source)
+    for (const source of this.tailCache.keys()) if (source.startsWith(path + sep)) this.sourceDirty.add(source)
     const files = previous?.files ?? new Map<string, CachedFile>()
     const names = directory(path)
     let activity: number | null = null

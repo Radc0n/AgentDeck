@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{APP}} logo fikirleri</title>
+<meta name="claude:search" content="Bir uygulama için {{NC}} fikirde {{NL}} ikon alternatifi. Logoya tıklayınca sayfanın üstündeki örnek Dock'a küçük haliyle eklenir; seçilenler metin olarak kopyalanabilir. Logo galerisi, ikon seçici, moodboard.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#262626);--ink:light-dark(#111,#f3f3f3);--dim:light-dark(#595959,#bdbdbd);--line:light-dark(#ddd,#444);--desk:light-dark(#d9d9d6,#383838);--dock:light-dark(#f4f4f2,#565656)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:190px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1240px;margin:auto;padding:36px max(4vw,16px) 24px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 12px}
+p{margin:0;max-width:65ch}
+#desk{position:sticky;top:0;z-index:2;background:var(--desk);padding:14px 16px 12px;text-align:center}
+#dock{display:inline-flex;gap:10px;max-width:100%;overflow-x:auto;background:var(--dock);border-radius:22px;padding:9px 11px;min-height:74px;align-items:center;box-shadow:0 2px 10px #0003}
+#dock button{all:unset;cursor:pointer;flex:none;width:56px;height:56px}
+#dock img{width:56px;height:56px}
+#dock span{padding:0 14px;color:var(--dim)}
+img{display:block;width:100%;aspect-ratio:1;border-radius:24%}
+#bar{display:flex;gap:8px 14px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:15px}
+#bar button{font:600 15px/1 inherit;font-family:inherit;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--ink);background:none;color:var(--ink);cursor:pointer}
+#bar #copy{background:var(--ink);color:var(--bg)}
+#bar button:disabled{opacity:.4;cursor:default}
+section{padding:36px 0 44px;border-top:1px solid var(--line)}
+section:first-child{border:0;padding-top:12px}
+h2{font-size:30px;line-height:1.1;font-weight:800;margin:0 0 6px}
+section>p{color:var(--dim)}
+.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 28px;margin-top:24px}
+.g button{all:unset;display:flex;flex-direction:column;justify-content:flex-start;cursor:pointer;width:100%}
+.g button>img{outline:4px solid transparent;outline-offset:5px;transition:transform .15s}
+.g button:hover>img{transform:scale(1.02)}
+.g button[aria-pressed=true]>img{outline-color:var(--ink)}
+button:focus-visible{outline:3px solid #0a5cff!important;outline-offset:4px;border-radius:14px}
+.t{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px}
+h3{font-size:18px;line-height:1.2;margin:0}
+.s{display:flex;gap:8px;align-items:center;flex:none}
+.s img{width:32px;height:32px}.s img+img{width:16px;height:16px}
+.g p{font-size:15px;color:var(--dim);margin-top:4px}
+@media(max-width:640px){.g{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 18px}.g p{font-size:14px}.s{display:none}#bar{gap:8px}#bar button{padding:0 12px;font-size:14px}#n{font-size:14px}#dock button,#dock img{width:46px;height:46px}#dock{min-height:64px}}
+@media(prefers-reduced-motion:reduce){.g img{transition:none}}
+</style></head><body>
+<header><h1>{{APP}} logo fikirleri</h1><p>{{NC}} fikir, {{NL}} logo. Beğendiğine tıkla, aşağıdaki Dock'a küçük haliyle gelsin. Başlangıçta {{NP}} önerim var; tekrar tıklayınca çıkar.</p></header>
+<div id="desk"><div id="dock" aria-label="Örnek Dock"></div><div id="bar"><span id="n" aria-live="polite"></span><button id="copy">Seçimi kopyala</button><button id="clear">Boşalt</button></div></div>
+<main id="m"></main>
+<script>{
+const DATA={{DATA}},PICKS={{PICKS}},KEY={{KEY}},IMG={{IMG}};
+const $=i=>document.getElementById(i),esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),all={};
+for(const k in IMG)IMG[k]=URL.createObjectURL(new Blob([Uint8Array.from(atob(IMG[k]),c=>c.charCodeAt(0))],{type:'image/jpeg'}));
+DATA.forEach(c=>c.items.forEach(x=>all[x.k]={...x,c:c.name}));
+let picks=PICKS;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(s))picks=s.filter(k=>all[k])}catch{}
+$('m').innerHTML=DATA.map(c=>`<section><h2>${esc(c.name)}</h2><p>${esc(c.idea)}</p><div class="g">${c.items.map(({k,name,note})=>
+`<button data-k="${k}"><img src="${IMG[k]}" alt="${esc(name)}"><div class="t"><h3>${esc(name)}</h3><div class="s" aria-hidden="true"><img src="${IMG[k]}" alt=""><img src="${IMG[k]}" alt=""></div></div><p>${esc(note)}</p></button>`).join('')}</div></section>`).join('');
+const draw=()=>{
+ $('dock').innerHTML=picks.length?picks.map(k=>`<button data-k="${k}" title="${esc(all[k].name)}" aria-label="${esc(all[k].name)}, Dock'tan çıkar"><img src="${IMG[k]}" alt=""></button>`).join(''):'<span>Bir logoya tıkla</span>';
+ document.querySelectorAll('.g button').forEach(b=>b.setAttribute('aria-pressed',picks.includes(b.dataset.k)));
+ $('n').textContent=picks.length+' logo seçili';$('copy').disabled=$('clear').disabled=!picks.length;
+ try{localStorage.setItem(KEY,JSON.stringify(picks))}catch{}};
+const tog=e=>{const b=e.target.closest('[data-k]');if(!b)return;const k=b.dataset.k;picks=picks.includes(k)?picks.filter(x=>x!==k):[...picks,k];draw()};
+$('m').addEventListener('click',tog);$('dock').addEventListener('click',tog);
+$('clear').onclick=()=>{picks=[];draw()};
+$('copy').onclick=async()=>{const t='Beğendiğim logolar:\n'+picks.map(k=>`- ${all[k].c} / ${all[k].name} (${all[k].path})`).join('\n');
+ let ok=1;try{await navigator.clipboard.writeText(t)}catch{ok=0}
+ $('copy').textContent=ok?'Kopyalandı':'Kopyalanamadı';setTimeout(()=>$('copy').textContent='Seçimi kopyala',1800)};
+draw();
+}</script></body></html>

@@ -4,6 +4,7 @@ import {
   clipboard,
   dialog,
   ipcMain,
+  nativeImage,
   powerSaveBlocker,
   shell,
   type IpcMainInvokeEvent,
@@ -11,7 +12,7 @@ import {
 } from 'electron'
 import { appendFileSync, accessSync, constants, statSync, realpathSync } from 'fs'
 import { homedir } from 'os'
-import { basename, delimiter, isAbsolute, join, resolve } from 'path'
+import { basename, delimiter, isAbsolute, join, resolve, sep } from 'path'
 import { TM_IPC_CHANNELS, type TmIpcChannel, type TmOpenTerminalResult } from '../shared/tmBoard'
 import { TmBoardWatcher } from './tmBoardWatcher'
 import { buildTerminalEnv } from './terminalEnv'
@@ -64,7 +65,8 @@ import {
 import { playAttentionSound } from './attentionSound'
 import { ClaudeTitleSync } from './claudeTitleSync'
 import { createDisplayAwake } from './displayAwake'
-import { readSleepState, setSleepDisabled } from './sleepControl'
+import { readSleepState, runCommand, setSleepDisabled } from './sleepControl'
+import { readWindowsSleepState, setWindowsSleepDisabled } from './windowsSleep'
 import { ensureGrokNotificationConfig } from './grokNotifications'
 import {
   buildAttentionNotice,
@@ -74,6 +76,7 @@ import {
 } from './attentionNotice'
 import { AttentionToasts } from './attentionToasts'
 import { resolveProfile } from './profiles'
+import { askAndInstallSkills } from './skillSetup'
 import * as ptyManager from './ptyManager'
 import { loadWorkspace, saveWorkspace } from './sessionStore'
 
@@ -200,26 +203,53 @@ function isWindowFocused(): boolean {
   return !!window && !window.isDestroyed() && window.isFocused()
 }
 
+/** macOS'ta Dock zıplar, Windows'ta görev çubuğu düğmesi yanıp söner. */
 function bounceDockIfBackground(): void {
-  if (process.platform !== 'darwin' || isWindowFocused()) {
+  if (isWindowFocused()) {
     return
   }
-  app.dock?.bounce('informational')
+  if (process.platform === 'darwin') {
+    app.dock?.bounce('informational')
+  } else if (process.platform === 'win32') {
+    BrowserWindow.getAllWindows()[0]?.flashFrame(true)
+  }
 }
 
-/** macOS: Dock ikonunda yanıt bekleyen ajan sayısı. */
+/** macOS Dock / Windows görev çubuğu ikonunda yanıt bekleyen ajan sayısı. */
 function updateDockBadge(): void {
-  if (process.platform !== 'darwin' || !app.dock) {
-    return
-  }
   let pending = 0
   for (const [terminalId, ctx] of attentionByTerminal) {
     if (ctx.state === 'needsAttention' && isAgentTerminal(terminalId)) {
       pending += 1
     }
   }
-  app.dock.setBadge(dockBadgeText(pending))
-  traceAttention(`dock badge="${app.dock.getBadge()}"`)
+  if (process.platform === 'darwin' && app.dock) {
+    app.dock.setBadge(dockBadgeText(pending))
+    traceAttention(`dock badge="${app.dock.getBadge()}"`)
+  } else if (process.platform === 'win32') {
+    const window = BrowserWindow.getAllWindows()[0]
+    if (!window || window.isDestroyed()) {
+      return
+    }
+    window.setOverlayIcon(pending > 0 ? overlayDot() : null, dockBadgeText(pending))
+    if (pending === 0) {
+      window.flashFrame(false)
+    }
+  }
+}
+
+/** Görev çubuğu rozeti: 16x16 turuncu nokta (BGRA). */
+function overlayDot(): Electron.NativeImage {
+  const size = 16
+  const pixels = Buffer.alloc(size * size * 4)
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (Math.hypot(x - 7.5, y - 7.5) <= 7) {
+        pixels.set([0x1a, 0x8c, 0xff, 0xff], (y * size + x) * 4)
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(pixels, { width: size, height: size })
 }
 
 function bringWindowToFront(): void {
@@ -569,18 +599,23 @@ function matchingProject(repo: string): string | null {
   const normalizedRepo = normalize(repo)
   return loadWorkspace().projects.filter(p => {
     const path = normalize(p.path)
-    return normalizedRepo === path || normalizedRepo.startsWith(path + '/')
+    return normalizedRepo === path || normalizedRepo.startsWith(path + sep)
   }).sort((a, b) => normalize(b.path).length - normalize(a.path).length)[0]?.id ?? null
 }
 
 function resolvePython(): string {
-  for (const path of (buildTerminalEnv().PATH ?? '').split(delimiter)) {
-    const candidate = join(path, process.platform === 'win32' ? 'python3.exe' : 'python3')
-    try {
-      accessSync(candidate, constants.X_OK)
-      if (statSync(candidate).isFile()) return candidate
-    } catch {
-      // Try the next PATH entry.
+  const names = process.platform === 'win32' ? ['python3.exe', 'python.exe'] : ['python3']
+  for (const name of names) {
+    for (const path of (buildTerminalEnv().PATH ?? '').split(delimiter)) {
+      // Microsoft Store'un sahte python'u yalnızca mağazayı açar.
+      if (path.includes('WindowsApps')) continue
+      const candidate = join(path, name)
+      try {
+        accessSync(candidate, constants.X_OK)
+        if (statSync(candidate).isFile()) return candidate
+      } catch {
+        // Try the next PATH entry.
+      }
     }
   }
   throw new Error('python3 bulunamadı.')
@@ -852,10 +887,23 @@ export function registerIpcHandlers(): void {
     }
   })
 
-  secureHandle(IPC_CHANNELS.SLEEP_GET_STATE, () => readSleepState())
+  secureHandle(IPC_CHANNELS.SKILLS_INSTALL, async (event): Promise<string | null> => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    return window ? askAndInstallSkills(window) : null
+  })
+
+  secureHandle(IPC_CHANNELS.SLEEP_GET_STATE, () =>
+    process.platform === 'win32' ? readWindowsSleepState(runCommand) : readSleepState()
+  )
 
   secureHandle(IPC_CHANNELS.SLEEP_SET_DISABLED, (_event, rawDisabled: unknown) =>
-    setSleepDisabled(validatePowerToggle(rawDisabled))
+    process.platform === 'win32'
+      ? setWindowsSleepDisabled(
+          validatePowerToggle(rawDisabled),
+          runCommand,
+          join(app.getPath('userData'), 'lid-settings.json')
+        )
+      : setSleepDisabled(validatePowerToggle(rawDisabled))
   )
 
   secureHandle(IPC_CHANNELS.DISPLAY_GET_AWAKE, () => displayAwake.isEnabled())

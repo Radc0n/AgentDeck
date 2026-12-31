@@ -33,6 +33,7 @@ export const IPC_CHANNELS = {
   PROJECT_REVEAL_IN_FOLDER: 'agentdeck:project:revealInFolder',
   CLIPBOARD_READ: 'agentdeck:clipboard:read',
   CLIPBOARD_WRITE: 'agentdeck:clipboard:write',
+  SKILLS_INSTALL: 'skills:install',
   SLEEP_GET_STATE: 'agentdeck:sleep:getState',
   SLEEP_SET_DISABLED: 'agentdeck:sleep:setDisabled',
   DISPLAY_GET_AWAKE: 'agentdeck:display:getAwake',
@@ -181,6 +182,7 @@ export interface AgentDeckAPI {
   revealProjectInFolder: (path: string) => Promise<void>
   readClipboard: () => Promise<ClipboardReadResult>
   writeClipboard: (request: ClipboardWriteRequest) => Promise<void>
+  installSkills: () => Promise<string | null>
   getSleepState: () => Promise<SleepState>
   setSleepDisabled: (disabled: boolean) => Promise<SetSleepDisabledResult>
   getDisplayAwake: () => Promise<boolean>

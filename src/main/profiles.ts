@@ -5,7 +5,7 @@ import type { TerminalProfile } from '../shared/types'
 export interface ResolveProfileOptions {
   cwd: string
   command?: string
-  /** Claude'a `--settings` ile verilecek dosya (sekme adı eşitlemesi, yalnızca Unix) */
+  /** Claude'a `--settings` ile verilecek dosya (sekme adı eşitlemesi) */
   claudeSettingsPath?: string | null
   platform?: NodeJS.Platform
 }
@@ -83,8 +83,9 @@ export function resolveProfile(
       return runThroughShell(
         platform,
         cwd,
-        opts.claudeSettingsPath && platform !== 'win32'
-          ? `claude --settings '${opts.claudeSettingsPath.replace(/'/g, `'\\''`)}'`
+        opts.claudeSettingsPath
+          ? // PowerShell tek tırnağı ikileyerek, POSIX kabuğu '\'' ile kaçırır
+            `claude --settings '${opts.claudeSettingsPath.replace(/'/g, platform === 'win32' ? "''" : `'\\''`)}'`
           : 'claude'
       )
 

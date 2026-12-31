@@ -89,6 +89,8 @@ const agentdeck: AgentDeckAPI = {
   writeClipboard: (request: ClipboardWriteRequest): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_WRITE, request),
 
+  installSkills: () => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_INSTALL),
+
   getSleepState: () => ipcRenderer.invoke(IPC_CHANNELS.SLEEP_GET_STATE),
 
   setSleepDisabled: (disabled: boolean) =>

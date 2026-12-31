@@ -190,6 +190,7 @@ export interface AgentDeckBridge {
   revealProjectInFolder: (path: string) => Promise<void>
   readClipboard: () => Promise<ClipboardReadResult>
   writeClipboard: (request: ClipboardWriteRequest) => Promise<void>
+  installSkills: () => Promise<string | null>
   getSleepState: () => Promise<SleepState>
   setSleepDisabled: (disabled: boolean) => Promise<SetSleepDisabledResult>
   getDisplayAwake: () => Promise<boolean>

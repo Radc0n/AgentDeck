@@ -56,7 +56,7 @@ describe('resolveProfile', () => {
     expect(spec.cwd).toBe(cwd)
   })
 
-  it('Claude ayar dosyasını yalnızca Unix komutuna, kaçışlayarak ekler', () => {
+  it('Claude ayar dosyasını kabuğa göre kaçışlayarak ekler', () => {
     const claudeSettingsPath = "/Users/a/Application Support/o'x/settings.json"
     const unix = resolveProfile('claude', { cwd, platform: 'darwin', claudeSettingsPath })
     const windows = resolveProfile('claude', { cwd, platform: 'win32', claudeSettingsPath })
@@ -64,7 +64,9 @@ describe('resolveProfile', () => {
     expect(unix.args[1]).toBe(
       "claude --settings '/Users/a/Application Support/o'\\''x/settings.json'"
     )
-    expect(windows.args.at(-1)).toBe('claude')
+    expect(windows.args.at(-1)).toBe(
+      "claude --settings '/Users/a/Application Support/o''x/settings.json'"
+    )
   })
 
   it('Windows cursor profilini powershell üzerinden cursor-agent çalıştırır', () => {

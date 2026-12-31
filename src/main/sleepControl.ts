@@ -24,7 +24,7 @@ export interface CommandResult {
 
 export type CommandRunner = (file: string, args: string[]) => Promise<CommandResult>
 
-const runCommand: CommandRunner = (file, args) =>
+export const runCommand: CommandRunner = (file, args) =>
   new Promise((resolve) => {
     execFile(file, args, { encoding: 'utf8' }, (error, stdout, stderr) => {
       resolve({ ok: error === null, stdout, stderr: stderr || (error?.message ?? '') })

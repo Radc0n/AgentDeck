@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { isAbsolute, join } from 'path'
 
 const MAX_TITLE_LENGTH = 200
@@ -22,6 +22,12 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
+/** Claude Code Windows'ta hook'ları Git Bash ile çalıştırır. */
+function hasGitBash(): boolean {
+  return [process.env.ProgramFiles, process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs')]
+    .some((root) => !!root && existsSync(join(root, 'Git', 'bin', 'bash.exe')))
+}
+
 /**
  * Yalnızca AgentDeck'in açtığı Claude'a `--settings` ile verilen hook'lar; kullanıcının
  * genel ayarına yazılmaz.
@@ -30,7 +36,8 @@ function shellQuote(value: string): string {
  */
 export function buildClaudeHookSettings(dir: string): object {
   const fileFor = (suffix: string): string =>
-    `${shellQuote(`${dir}/`)}"$AGENTDECK_TERMINAL_ID".${suffix}`
+    // Git Bash C:/... biçimini anlar, ters eğik çizgiyi kaçış sayabilir
+    `${shellQuote(`${dir.replace(/\\/g, '/')}/`)}"$AGENTDECK_TERMINAL_ID".${suffix}`
   const hook = (command: string): object[] => [{ hooks: [{ type: 'command', command }] }]
   return {
     hooks: {
@@ -97,13 +104,14 @@ export class ClaudeTitleSync {
   constructor(
     private readonly resolveDir: () => string,
     private readonly onSessionTitle: (terminalId: string, title: string) => void,
-    private readonly platform: NodeJS.Platform = process.platform
+    private readonly platform: NodeJS.Platform = process.platform,
+    private readonly gitBashAvailable: () => boolean = hasGitBash
   ) {}
 
   /** Claude'a verilecek ayar dosyasının yolu; eşitleme kurulamazsa null (Claude yine açılır). */
   prepare(terminalId: string): string | null {
-    // Hook komutları POSIX kabuğu ister; Windows'ta sekme adı yalnızca AgentDeck'te değişir.
-    if (this.platform === 'win32') {
+    // Hook komutları POSIX kabuğu ister; Git Bash'siz Windows'ta eşitleme kurulmaz.
+    if (this.platform === 'win32' && !this.gitBashAvailable()) {
       return null
     }
     try {

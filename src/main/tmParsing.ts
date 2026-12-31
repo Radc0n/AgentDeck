@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync } from 'fs'
 import { homedir } from 'os'
+import { sep } from 'path'
 import type { TmAgentState, TmAgentStatusLine, TmBackend, TmLastAction, TmRegistryEntry, TmRunState, TmTurnEvent, TmTurnSpan, TmVerdict, TmVerdictValue } from '../shared/tmBoard'
 
 export const TM_AGENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -80,7 +81,7 @@ export function readTail(path: string): { text: string; at: string } | null {
 }
 const firstLine = (text: string): string => text.split(/\r?\n/)[0].replace(/\s+/g, ' ').trim()
 function shortPath(value: string, repo: string): string {
-  return value.startsWith(repo + '/') ? value.slice(repo.length + 1) : value.startsWith(homedir() + '/') ? '~/' + value.slice(homedir().length + 1) : value
+  return value.startsWith(repo + sep) ? value.slice(repo.length + 1) : value.startsWith(homedir() + sep) ? '~/' + value.slice(homedir().length + 1) : value
 }
 function action(tool: string | null, arg: string, at: string | null, source: TmLastAction['source']): TmLastAction {
   const text = firstLine(tool ? `${tool} ${arg}` : arg)

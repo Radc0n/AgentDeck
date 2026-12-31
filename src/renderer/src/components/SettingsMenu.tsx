@@ -129,6 +129,7 @@ export function SettingsMenu(): React.JSX.Element {
   const [displayOn, setDisplayOn] = useState<boolean | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [skillsNote, setSkillsNote] = useState<string | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     if (pendingRef.current) {
@@ -218,9 +219,18 @@ export function SettingsMenu(): React.JSX.Element {
     }
   }
 
+  const installSkills = async (): Promise<void> => {
+    setError(null)
+    try {
+      setSkillsNote(await window.agentdeck.installSkills())
+    } catch {
+      setError('Skill’ler kurulamadı.')
+    }
+  }
+
   const awake = sleep?.sleepDisabled === true
   const unsupported = sleep?.supported === false
-  const title = awake ? 'Ayarlar · Mac uyumuyor' : 'Ayarlar'
+  const title = awake ? 'Ayarlar · bilgisayar uyumuyor' : 'Ayarlar'
 
   return (
     <div ref={rootRef} className="settings-menu">
@@ -264,14 +274,20 @@ export function SettingsMenu(): React.JSX.Element {
             label="Kapak kapalıyken de çalışsın"
             hint={
               unsupported
-                ? 'Yalnızca macOS’ta kullanılabilir.'
-                : 'Mac hiç uyumaz, ekran yine kararabilir. AgentDeck kapansa bile açık kalır.'
+                ? 'Bu işletim sisteminde kullanılamaz.'
+                : 'Bilgisayar uyumaz, ekran yine kararabilir. AgentDeck kapansa bile açık kalır.'
             }
             checked={awake}
             disabled={!sleep || unsupported || pending}
             onToggle={() => void toggleSleep()}
           />
           <SceneSettings />
+          {/^(Mac|Win)/.test(navigator.platform) ? (
+            <button type="button" className="settings-menu__scene-option" onClick={() => void installSkills()}>
+              <span>Ajan skill’lerini kur…</span>
+            </button>
+          ) : null}
+          {skillsNote ? <p className="settings-menu__note">{skillsNote}</p> : null}
           {pending ? <p className="settings-menu__note">Uygulanıyor…</p> : null}
           {error ? (
             <p className="settings-menu__note settings-menu__note--error" role="alert">

@@ -16,7 +16,7 @@
     "verify:fuses": "npx electron-fuses read --app dist/win-unpacked/AgentDeck.exe",
     "verify:fuses:mac": "npx electron-fuses read --app dist/mac-arm64/AgentDeck.app",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vitest run"
+    "test": "vitest run --dir src"
   },
   "build": {
     "appId": "com.agentdeck.app",
@@ -51,6 +51,13 @@
       "tr"
     ],
     "win": {
+      "extraResources": [
+        {
+          "from": "skills",
+          "to": "skills",
+          "filter": ["**/*", "!**/__pycache__/**", "!**/.DS_Store"]
+        }
+      ],
       "icon": "build/icon.ico",
       "target": [
         {
@@ -69,6 +76,13 @@
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "mac": {
+      "extraResources": [
+        {
+          "from": "skills",
+          "to": "skills",
+          "filter": ["**/*", "!**/__pycache__/**", "!**/.DS_Store"]
+        }
+      ],
       "icon": "build/icon-mac.png",
       "target": [
         {

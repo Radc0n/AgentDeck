@@ -43,7 +43,9 @@ export const AGENT_STATE_ORDER: TmAgentState[] = [
 
 /** Sondaki eğik çizgileri atar (kök "/" kalır). */
 export function normalizePath(value: string): string {
-  const trimmed = value.replace(/\/+$/, '')
+  // Windows yolları (C:\...) da aynı biçimde karşılaştırılır.
+  const slashed = /^[A-Za-z]:\\/.test(value) ? value.replace(/\\/g, '/') : value
+  const trimmed = slashed.replace(/\/+$/, '')
   return trimmed === '' && value.startsWith('/') ? '/' : trimmed
 }
 

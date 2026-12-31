@@ -37,6 +37,10 @@ export function buildTerminalEnv(): Record<string, string> {
   env.CLICOLOR_FORCE = '1'
   env.TERM_PROGRAM = 'AgentDeck'
   env.AGENTDECK = '1'
+  if (process.platform === 'win32') {
+    // Skill script'leri Türkçe metinde cp1254'e takılmasın.
+    env.PYTHONUTF8 = '1'
+  }
 
   const extras = extraPathDirs()
   if (extras.length > 0) {

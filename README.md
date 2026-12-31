@@ -53,6 +53,27 @@ sudo pmset -a disablesleep 0
 sudo rm /etc/sudoers.d/agentdeck-sleep
 ```
 
+## Windows'ta farklar
+
+- Sekme adı eşitlemesi ve ajan skill'leri için Git for Windows gerekir.
+- Skill'lerden Logo Creator ve Review Security yalnız macOS'ta kurulur.
+- "Kapak kapalıyken de çalışsın" güç planındaki kapak eylemini ve boşta uykuyu kapatır; yönetici
+  izni istemez, kapatınca eski değerleri geri yazar.
+
+## Ajan skill'leri
+
+`skills/` klasöründeki Terminal Manager, Logo Creator, Artifact Planner, Review Legal ve
+Review Security uygulamayla birlikte gelir. İlk açılışta bir kez sorulur; onaylarsan
+`~/.claude/skills` (Codex varsa `~/.codex/skills`) altına kopyalanır. Sonradan Ayarlar
+menüsünden de kurulabilir.
+
+- Sende aynı adlı skill varsa dokunulmaz. Elle değiştirdiğin dosyalar güncellenmez.
+- Terminal Manager'ın dosya yazan ajanları izin sormadan çalışır
+  (`--dangerously-skip-permissions` ve karşılıkları) ve senin kotanı kullanır.
+- Gerekenler: `python3` ve kullanacağın CLI'lar (`claude`, `codex`, `agy`). Logo Creator
+  ayrıca Xcode Command Line Tools ister.
+- Kaldırmak için ilgili klasörü `~/.claude/skills` altından sil.
+
 ## Geliştirme
 
 ```bash
@@ -72,6 +93,8 @@ npm test           # testler (vitest)
 
 ## Lisans ve markalar
 
-Kod [MIT lisansı](LICENSE) ile dağıtılır. Claude, Codex, Cursor, Grok, Antigravity, OpenCode
+Kod [MIT lisansı](LICENSE) ile dağıtılır. `skills/review_security/vendor/` altındaki üçüncü
+taraf içerik kendi lisanslarıyla gelir (bkz. oradaki `SOURCES.md`; Trail of Bits bölümü
+CC BY-SA 4.0). Claude, Codex, Cursor, Grok, Antigravity, OpenCode
 ve diğer ürün adları ile logoları sahiplerinin markalarıdır ve MIT lisansının kapsamında
 değildir. AgentDeck bu şirketlerle bağlantılı değildir.

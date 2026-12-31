@@ -137,6 +137,6 @@ describe.skipIf(process.platform === 'win32')('ClaudeTitleSync', () => {
   it('Claude olmayan terminalde ve Windows’ta hiçbir şey yapmaz', () => {
     sync.setTitle('kabuk', 'ad')
     expect(existsSync(join(dir, 'kabuk.title.json'))).toBe(false)
-    expect(new ClaudeTitleSync(() => dir, onTitle, 'win32').prepare(ID)).toBeNull()
+    expect(new ClaudeTitleSync(() => dir, onTitle, 'win32', () => false).prepare(ID)).toBeNull()
   })
 })

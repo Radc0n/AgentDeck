@@ -3,6 +3,7 @@ import { existsSync } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { pathToFileURL } from 'url'
 import { IPC_CHANNELS } from '../shared/ipc'
+import { setUpSkillsOnLaunch } from './skillSetup'
 import { displayAwake, focusFromSecondInstance, registerIpcHandlers, trustRenderer, tmBoardWatcher } from './ipc'
 
 const APP_SCHEME = 'agentdeck'
@@ -172,6 +173,11 @@ if (!hasInstanceLock) {
     displayAwake.restore()
     tmBoardWatcher.start()
     createWindow()
+
+    const window = BrowserWindow.getAllWindows()[0]
+    if (window) {
+      setUpSkillsOnLaunch(window).catch((error) => console.error('Skill kurulumu başarısız:', error))
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
